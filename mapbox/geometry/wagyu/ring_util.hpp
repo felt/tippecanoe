@@ -100,6 +100,32 @@ T round_towards_max(double val) {
     }
 }
 
+// For finding the hot pixels that an edge passes through: unlike round_towards_min
+// and round_towards_max, a value exactly halfway between two integers is rounded
+// inward, so that an edge that only touches the corner of a pixel, without
+// passing through it, does not count as passing through it. Otherwise two
+// parallel diagonal edges one pixel apart are each snapped to the other's
+// vertices, and a valid polygon one pixel wide collapses to nothing.
+template <typename T>
+T round_inward_min(double val) {
+    double half = std::floor(val) + 0.5;
+    if (values_are_equal(val, half)) {
+        return static_cast<T>(std::ceil(val));
+    } else {
+        return static_cast<T>(std::llround(val));
+    }
+}
+
+template <typename T>
+T round_inward_max(double val) {
+    double half = std::floor(val) + 0.5;
+    if (values_are_equal(val, half)) {
+        return static_cast<T>(std::floor(val));
+    } else {
+        return static_cast<T>(std::llround(val));
+    }
+}
+
 template <typename T>
 inline T get_edge_min_x(edge<T> const& edge, const T current_y) {
     if (is_horizontal(edge)) {
@@ -114,7 +140,7 @@ inline T get_edge_min_x(edge<T> const& edge, const T current_y) {
         } else {
             double lower_range_y = static_cast<double>(current_y - edge.bot.y) - 0.5;
             double return_val = static_cast<double>(edge.bot.x) + edge.dx * lower_range_y;
-            T value = round_towards_min<T>(return_val);
+            T value = round_inward_min<T>(return_val);
             return value;
         }
     } else {
@@ -123,7 +149,7 @@ inline T get_edge_min_x(edge<T> const& edge, const T current_y) {
         } else {
             double return_val =
                 static_cast<double>(edge.bot.x) + edge.dx * (static_cast<double>(current_y - edge.bot.y) + 0.5);
-            T value = round_towards_min<T>(return_val);
+            T value = round_inward_min<T>(return_val);
             return value;
         }
     }
@@ -143,7 +169,7 @@ inline T get_edge_max_x(edge<T> const& edge, const T current_y) {
         } else {
             double lower_range_y = static_cast<double>(current_y - edge.bot.y) - 0.5;
             double return_val = static_cast<double>(edge.bot.x) + edge.dx * lower_range_y;
-            T value = round_towards_max<T>(return_val);
+            T value = round_inward_max<T>(return_val);
             return value;
         }
     } else {
@@ -152,7 +178,7 @@ inline T get_edge_max_x(edge<T> const& edge, const T current_y) {
         } else {
             double return_val =
                 static_cast<double>(edge.bot.x) + edge.dx * (static_cast<double>(current_y - edge.bot.y) + 0.5);
-            T value = round_towards_max<T>(return_val);
+            T value = round_inward_max<T>(return_val);
             return value;
         }
     }

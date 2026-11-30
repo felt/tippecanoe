@@ -640,3 +640,26 @@ TEST_CASE("Spindle strips are not added where they would overlap a neighboring f
 		REQUIRE(d.y >= 1000);
 	}
 }
+
+TEST_CASE("Polygon cleaning keeps a diagonal polygon one pixel wide", "[wagyu]") {
+	// Two parallel 45-degree edges one pixel apart. Each edge passes exactly
+	// through the corner of the pixel around the other edge's endpoints.
+	// Wagyu used to count that as passing through the pixel, snap each edge
+	// to the other's endpoints, and collapse this valid polygon to nothing.
+	static const std::vector<std::pair<long long, long long>> ring = {
+		{135, 103},
+		{143, 95},
+		{143, 96},
+		{137, 102},
+		{135, 103},
+	};
+
+	drawvec geom;
+	for (size_t i = 0; i < ring.size(); i++) {
+		geom.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, ring[i].first, ring[i].second));
+	}
+	REQUIRE(get_area(geom, 0, geom.size()) == 7);
+
+	drawvec out = clean_or_clip_poly(geom, 0, 0, false, false);
+	REQUIRE(get_mp_area(out) == 7);
+}
