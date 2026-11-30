@@ -674,6 +674,8 @@ static void *simplification_worker(void *v) {
 		signed char t = (*features)[i]->t;
 		int z = (*features)[i]->z;
 		int out_detail = (*features)[i]->extra_detail;
+		// stairstepped onto a grid, which strips would not follow
+		bool gridded = additional[A_GRID_LOW_ZOOMS] && z < (*features)[i]->maxzoom;
 
 		drawvec geom = (*features)[i]->geometry;
 
@@ -682,9 +684,17 @@ static void *simplification_worker(void *v) {
 		// restored as one-pixel-wide strips after cleaning.
 		drawvec strips;
 		// (Not when the geometry has been stairstepped onto a grid, which the strips would not follow.)
-		if (t == VT_POLYGON && !prevent[P_SPINDLES] && !(additional[A_GRID_LOW_ZOOMS] && z < (*features)[i]->maxzoom)) {
+		if (t == VT_POLYGON && !prevent[P_SPINDLES] && !gridded) {
 			strips = thin_polygon_strips(geom, z, out_detail, (*features)[i]->simplification,
 						     (long long) (*features)[i]->tx << (32 - z), (long long) (*features)[i]->ty << (32 - z));
+		}
+
+		// The polygon as simplified but before rounding, in case it collapses
+		// entirely and needs to be replaced by something shaped like it
+		// (which is part of spindle preservation, so not if that is turned off)
+		drawvec world;
+		if (t == VT_POLYGON && !gridded && !prevent[P_SPINDLES]) {
+			world = geom;
 		}
 
 		to_tile_scale(geom, z, out_detail);
@@ -704,8 +714,18 @@ static void *simplification_worker(void *v) {
 
 				if (geom.size() < 3) {
 					if (area > 0) {
-						// area is in world coordinates, calculated before scaling down
-						geom = revive_polygon(before, area, z, out_detail);
+						// Replace the polygon with a line one pixel wide along its outline,
+						// which keeps its shape and location. Only if that too is empty,
+						// because the whole polygon is within a pixel or so, fall back to
+						// a rectangle with the polygon's area (but at least a pixel).
+						geom.clear();
+						if (world.size() > 0) {
+							geom = union_polygon_strips(drawvec(), outline_strips(world, z, out_detail));
+						}
+						if (geom.size() < 3) {
+							// area is in world coordinates, calculated before scaling down
+							geom = revive_polygon(before, area, z, out_detail);
+						}
 					} else {
 						geom.clear();
 					}

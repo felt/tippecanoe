@@ -22,6 +22,17 @@
   part with open space on its far side, like a coastal strip, is still kept.
   Since strips are only needed for edges that are already known to be narrow,
   the shared edges are only looked up for those, not for every vertex.
+* When a polygon collapses away to nothing entirely during cleaning, replace it
+  with a line one pixel wide along its outline, so it keeps its shape and
+  location, instead of a rectangle with the polygon's area centered on the
+  average of its vertices. For long, narrow polygons, like Census blocks
+  between roads, the rectangle looked nothing like the polygon. Most polygons
+  that collapse are much smaller than a pixel, so the rectangle was also
+  usually far too big: for Dane County Census blocks at -pt, the median
+  rectangle had 11 times the area of the polygon it replaced. Polygons that
+  are within about a pixel in every direction still get the rectangle, which
+  is then one pixel. With --no-spindle-preservation, the rectangle is still
+  used.
 * Fix Wagyu's snap rounding so that an edge that intersects no other edge
   is no longer snapped to a hot pixel whose corner it only touches, unless
   that hot pixel is the rounded location of an intersection. Previously, two

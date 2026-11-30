@@ -30,6 +30,11 @@ drawvec thin_polygon_strips(drawvec const &geom, int z, int detail, double simpl
 // a tile origin at (ox, oy)) that is not made of edges shared with other features
 double unshared_perimeter(drawvec const &geom, size_t i, size_t j, long long ox, long long oy);
 
+// Strips (in tile coordinates) one pixel wide along every edge of a polygon
+// (in world coordinates), which together trace its outline. This is used to
+// stand in for a polygon that has collapsed away to nothing entirely.
+drawvec outline_strips(drawvec const &geom, int z, int detail);
+
 // Union the strips from thin_polygon_strips() with a cleaned polygon
 // (both in tile coordinates)
 drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips);

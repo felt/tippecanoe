@@ -421,6 +421,37 @@ drawvec thin_polygon_strips(drawvec const &geom, int z, int detail, double simpl
 	return out;
 }
 
+drawvec outline_strips(drawvec const &geom, int z, int detail) {
+	drawvec out;
+
+	int shift = 32 - detail - z;
+	if (shift <= 0) {
+		return out;
+	}
+
+	for (size_t i = 0; i < geom.size(); i++) {
+		if (geom[i].op == VT_MOVETO) {
+			size_t j;
+			for (j = i + 1; j < geom.size(); j++) {
+				if (geom[j].op != VT_LINETO) {
+					break;
+				}
+			}
+
+			if (j - i >= 3) {
+				for (size_t k = i; k < j; k++) {
+					size_t n = (k + 1 < j) ? k + 1 : i;  // close the ring if it isn't already
+					add_strip(out, geom[k].x, geom[k].y, geom[n].x, geom[n].y, shift);
+				}
+			}
+
+			i = j - 1;
+		}
+	}
+
+	return out;
+}
+
 double unshared_perimeter(drawvec const &geom, size_t i, size_t j, long long ox, long long oy) {
 	double perimeter = 0;
 

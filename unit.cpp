@@ -663,3 +663,33 @@ TEST_CASE("Polygon cleaning keeps a diagonal polygon one pixel wide", "[wagyu]")
 	drawvec out = clean_or_clip_poly(geom, 0, 0, false, false);
 	REQUIRE(get_mp_area(out) == 7);
 }
+
+TEST_CASE("A polygon that collapses entirely can be replaced by its outline", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+
+	// An L-shaped polygon 0.2 pixels wide, with arms 1000 and 500 pixels long
+	drawvec geom = world_ring({{100, 100}, {1100, 100}, {1100, 600}, {1099.8, 600}, {1099.8, 100.2}, {100, 100.2}}, shift);
+
+	drawvec scaled = geom;
+	to_tile_scale(scaled, z, detail);
+	REQUIRE(clean_or_clip_poly(scaled, 0, 0, false, true).size() == 0);
+
+	drawvec outline = union_polygon_strips(drawvec(), outline_strips(geom, z, detail));
+	double area = get_mp_area(outline);
+
+	// About a pixel wide along both arms, rather than a square
+	REQUIRE(area >= 1500);
+	REQUIRE(area <= 2 * 1500 + 10);
+
+	long long minx = LLONG_MAX, maxx = LLONG_MIN, miny = LLONG_MAX, maxy = LLONG_MIN;
+	for (auto const &d : outline) {
+		minx = std::min(minx, (long long) d.x);
+		maxx = std::max(maxx, (long long) d.x);
+		miny = std::min(miny, (long long) d.y);
+		maxy = std::max(maxy, (long long) d.y);
+	}
+	REQUIRE(minx >= 99);
+	REQUIRE(maxx <= 1101);
+	REQUIRE(miny >= 99);
+	REQUIRE(maxy <= 601);
+}
