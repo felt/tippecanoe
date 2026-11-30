@@ -526,7 +526,7 @@ int serialize_feature(struct serialization_state *sst, serial_feature &sf, std::
 								scaled_geometry[(k - i + 0) % (j - i - 1) + i],
 								scaled_geometry[(k - i + 1) % (j - i - 1) + i],
 								scaled_geometry[(k - i + 2) % (j - i - 1) + i],
-								*(sst->layer_seq));
+								*(sst->layer_seq), sf.layer, sf.segment);
 
 							fwrite_check((char *) &v, sizeof(struct vertex), 1, r->vertexfile, &r->vertexpos, sst->fname);
 						}
