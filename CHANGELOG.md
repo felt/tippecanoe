@@ -32,7 +32,10 @@
   rectangle had 11 times the area of the polygon it replaced. Polygons that
   are within about a pixel in every direction still get the rectangle, which
   is then one pixel. With --no-spindle-preservation, the rectangle is still
-  used.
+  used. With --no-simplification-of-shared-nodes, the outline leaves out the
+  borders that the polygon shares with other features, and a polygon whose
+  borders are all shared is left out entirely, so that its neighbors close
+  over the space instead of being overlapped.
 * Fix Wagyu's snap rounding so that an edge that intersects no other edge
   is no longer snapped to a hot pixel whose corner it only touches, unless
   that hot pixel is the rounded location of an intersection. Previously, two
