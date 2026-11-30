@@ -2169,10 +2169,19 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			if (sf.t == VT_POLYGON) {
 				bool simplified_away_by_reduction = false;
 
+				// How much of a ring's length spindle preservation would be able to preserve
+				std::function<double(drawvec const &, size_t, size_t)> spindle_length;
+				if (!prevent[P_SPINDLES]) {
+					long long ox = (long long) tx << (32 - z), oy = (long long) ty << (32 - z);
+					spindle_length = [ox, oy](drawvec const &g, size_t i, size_t j) {
+						return unshared_perimeter(g, i, j, ox, oy);
+					};
+				}
+
 				bool prevent_tiny = prevent[P_TINY_POLYGON_REDUCTION] ||
 						    (prevent[P_TINY_POLYGON_REDUCTION_AT_MAXZOOM] && z == maxzoom);
 				if (!prevent_tiny && !additional[A_GRID_LOW_ZOOMS]) {
-					sf.geometry = reduce_tiny_poly(sf.geometry, z, line_detail, &still_need_simplification_after_reduction, &simplified_away_by_reduction, &accum_area, tiny_polygon_size, !prevent[P_SPINDLES]);
+					sf.geometry = reduce_tiny_poly(sf.geometry, z, line_detail, &still_need_simplification_after_reduction, &simplified_away_by_reduction, &accum_area, tiny_polygon_size, spindle_length);
 					if (simplified_away_by_reduction) {
 						strategy.tiny_polygons++;
 					}

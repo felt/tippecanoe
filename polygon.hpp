@@ -26,6 +26,10 @@ extern size_t shared_edges_count;
 // coordinate of the tile origin that the geometry is relative to.
 drawvec thin_polygon_strips(drawvec const &geom, int z, int detail, double simplification = 1, long long ox = 0, long long oy = 0);
 
+// The length of the ring from geom[i] to geom[j] (world coordinates relative to
+// a tile origin at (ox, oy)) that is not made of edges shared with other features
+double unshared_perimeter(drawvec const &geom, size_t i, size_t j, long long ox, long long oy);
+
 // Union the strips from thin_polygon_strips() with a cleaned polygon
 // (both in tile coordinates)
 drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips);

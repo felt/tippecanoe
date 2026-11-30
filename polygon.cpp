@@ -26,6 +26,7 @@
 #include <climits>
 #include <algorithm>
 #include <vector>
+#include <tuple>
 #include <mapbox/geometry/point.hpp>
 #include <mapbox/geometry/multi_polygon.hpp>
 #include <mapbox/geometry/wagyu/wagyu.hpp>
@@ -418,6 +419,30 @@ drawvec thin_polygon_strips(drawvec const &geom, int z, int detail, double simpl
 	}
 
 	return out;
+}
+
+double unshared_perimeter(drawvec const &geom, size_t i, size_t j, long long ox, long long oy) {
+	double perimeter = 0;
+
+	for (size_t k = i; k + 1 < j; k++) {
+		long long ax = geom[k].x + ox, ay = geom[k].y + oy;
+		long long bx = geom[k + 1].x + ox, by = geom[k + 1].y + oy;
+
+		if (shared_edges_count > 0) {
+			auto first = std::lower_bound(shared_edges_map, shared_edges_map + shared_edges_count, shared_edge{ax, ay, bx, by},
+						      [](shared_edge const &a, shared_edge const &b) {
+							      return std::make_tuple(a.ay, a.ax, a.by, a.bx) < std::make_tuple(b.ay, b.ax, b.by, b.bx);
+						      });
+			if (first != shared_edges_map + shared_edges_count &&
+			    first->ax == ax && first->ay == ay && first->bx == bx && first->by == by) {
+				continue;
+			}
+		}
+
+		perimeter += std::hypot((double) bx - ax, (double) by - ay);
+	}
+
+	return perimeter;
 }
 
 static void add_rings(mapbox::geometry::wagyu::wagyu<long long> &wagyu, drawvec const &geom, mapbox::geometry::wagyu::polygon_type type, long long scale) {

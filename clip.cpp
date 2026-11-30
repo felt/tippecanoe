@@ -1045,19 +1045,11 @@ static drawvec simplify_lines_basic(drawvec &geom, int z, int detail, double sim
 	return geom;
 }
 
-// A ring whose perimeter is more than this many times the tiny polygon size is long enough
+// A ring that is longer than this many times the tiny polygon size is long enough
 // to be visible as a line even if its area is too small to be visible as a polygon
 #define SPINDLE_PERIMETER 8
 
-static double get_perimeter(drawvec const &geom, size_t i, size_t j) {
-	double perimeter = 0;
-	for (size_t k = i; k + 1 < j; k++) {
-		perimeter += std::hypot((double) geom[k + 1].x - geom[k].x, (double) geom[k + 1].y - geom[k].y);
-	}
-	return perimeter;
-}
-
-drawvec reduce_tiny_poly(drawvec const &geom, int z, int detail, bool *still_needs_simplification, bool *reduced_away, double *accum_area, double tiny_polygon_size, bool keep_spindles) {
+drawvec reduce_tiny_poly(drawvec const &geom, int z, int detail, bool *still_needs_simplification, bool *reduced_away, double *accum_area, double tiny_polygon_size, std::function<double(drawvec const &, size_t, size_t)> const &spindle_length) {
 	drawvec out;
 	const double pixel = (1LL << (32 - detail - z)) * (double) tiny_polygon_size;
 
@@ -1095,8 +1087,11 @@ drawvec reduce_tiny_poly(drawvec const &geom, int z, int detail, bool *still_nee
 				//
 				// But a long, narrow outer ring is not tiny even if its area is small,
 				// so if we are preserving spindles, let it represent itself.
+				// (The length that counts is the length that spindle preservation
+				// can actually preserve, which leaves out borders shared with
+				// other features if --no-simplification-of-shared-nodes is used.)
 				bool tiny = (area > 0 && area <= pixel * pixel);
-				if (tiny && keep_spindles && get_perimeter(geom, i, j) > SPINDLE_PERIMETER * pixel) {
+				if (tiny && spindle_length && spindle_length(geom, i, j) > SPINDLE_PERIMETER * pixel) {
 					tiny = false;
 				}
 
