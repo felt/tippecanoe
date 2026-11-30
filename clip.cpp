@@ -1045,7 +1045,19 @@ static drawvec simplify_lines_basic(drawvec &geom, int z, int detail, double sim
 	return geom;
 }
 
-drawvec reduce_tiny_poly(drawvec const &geom, int z, int detail, bool *still_needs_simplification, bool *reduced_away, double *accum_area, double tiny_polygon_size) {
+// A ring whose perimeter is more than this many times the tiny polygon size is long enough
+// to be visible as a line even if its area is too small to be visible as a polygon
+#define SPINDLE_PERIMETER 8
+
+static double get_perimeter(drawvec const &geom, size_t i, size_t j) {
+	double perimeter = 0;
+	for (size_t k = i; k + 1 < j; k++) {
+		perimeter += std::hypot((double) geom[k + 1].x - geom[k].x, (double) geom[k + 1].y - geom[k].y);
+	}
+	return perimeter;
+}
+
+drawvec reduce_tiny_poly(drawvec const &geom, int z, int detail, bool *still_needs_simplification, bool *reduced_away, double *accum_area, double tiny_polygon_size, bool keep_spindles) {
 	drawvec out;
 	const double pixel = (1LL << (32 - detail - z)) * (double) tiny_polygon_size;
 
@@ -1080,7 +1092,15 @@ drawvec reduce_tiny_poly(drawvec const &geom, int z, int detail, bool *still_nee
 				// OR it is an inner ring and we haven't output an outer ring for it to be
 				// cut out of, so we are just subtracting its area from the tiny polygon
 				// rather than trying to deal with it geometrically
-				if ((area > 0 && area <= pixel * pixel) || (area < 0 && !included_last_outer)) {
+				//
+				// But a long, narrow outer ring is not tiny even if its area is small,
+				// so if we are preserving spindles, let it represent itself.
+				bool tiny = (area > 0 && area <= pixel * pixel);
+				if (tiny && keep_spindles && get_perimeter(geom, i, j) > SPINDLE_PERIMETER * pixel) {
+					tiny = false;
+				}
+
+				if (tiny || (area < 0 && !included_last_outer)) {
 					*accum_area += area;
 					*reduced_away = true;
 

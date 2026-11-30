@@ -6,6 +6,7 @@
 #include "mvt.hpp"
 #include "projection.hpp"
 #include "geometry.hpp"
+#include "polygon.hpp"
 #include "jsonpull/jsonpull.h"
 #include <unistd.h>
 #include <limits.h>
@@ -527,4 +528,74 @@ TEST_CASE("Polygon cleaning drops a hole that no ring can parent", "[wagyu]") {
 		while (j < out.size() && out[j].op == VT_LINETO) j++;
 		REQUIRE(get_area(out, 0, j) > 0);
 	}
+}
+
+static drawvec world_ring(std::vector<std::pair<double, double>> const &pixels, int shift) {
+	drawvec ring;
+	for (size_t i = 0; i < pixels.size(); i++) {
+		ring.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO,
+				    std::llround(pixels[i].first * (1LL << shift)),
+				    std::llround(pixels[i].second * (1LL << shift))));
+	}
+	ring.push_back(draw(VT_LINETO, ring[0].x, ring[0].y));
+	if (get_area(ring, 0, ring.size()) < 0) {
+		std::reverse(ring.begin(), ring.end());
+		ring[0].op = VT_MOVETO;
+		ring[ring.size() - 1].op = VT_LINETO;
+	}
+	return ring;
+}
+
+TEST_CASE("Spindle polygons are preserved as one-pixel strips", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+
+	// A spindle 0.2 pixels wide and about 3200 pixels long, at an angle
+	double ax = 100, ay = 100, bx = 3000, by = 1500;
+	double len = std::hypot(bx - ax, by - ay);
+	double nx = -(by - ay) / len * 0.1, ny = (bx - ax) / len * 0.1;
+	drawvec geom = world_ring({{ax + nx, ay + ny}, {bx + nx, by + ny}, {bx - nx, by - ny}, {ax - nx, ay - ny}}, shift);
+
+	drawvec strips = thin_polygon_strips(geom, z, detail);
+	REQUIRE(strips.size() > 0);
+
+	drawvec scaled = geom;
+	to_tile_scale(scaled, z, detail);
+	drawvec cleaned = clean_or_clip_poly(scaled, 0, 0, false, true);
+	drawvec out = union_polygon_strips(cleaned, strips);
+
+	// Without the strips, the spindle collapses to (nearly) nothing.
+	// With them, it is a continuous line about a pixel thick.
+	REQUIRE(get_mp_area(cleaned) < len * 0.5);
+	REQUIRE(get_mp_area(out) >= len * 0.9);
+	REQUIRE(get_mp_area(out) <= len * 2.1);
+
+	size_t outer = 0;
+	for (size_t i = 0; i < out.size(); i++) {
+		if (out[i].op == VT_MOVETO) {
+			size_t j;
+			for (j = i + 1; j < out.size() && out[j].op == VT_LINETO; j++) {
+			}
+			if (get_area(out, i, j) > 0) {
+				outer++;
+			}
+			i = j - 1;
+		}
+	}
+	REQUIRE(outer == 1);
+}
+
+TEST_CASE("Polygons without narrow parts get no spindle strips", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+
+	// A big square
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {2000, 100}, {2000, 2000}, {100, 2000}}, shift), z, detail).size() == 0);
+
+	// An equilateral triangle: its corners are sharp, but not narrow
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {1100, 100}, {600, 100 + 500 * std::sqrt(3)}}, shift), z, detail).size() == 0);
+
+	// A strip 3 pixels wide is wide enough to survive rounding
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {3000, 100}, {3000, 103}, {100, 103}}, shift), z, detail).size() == 0);
+
+	// A shape that is already exact at tile resolution can't collapse
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {3000, 100}, {3000, 100.2}, {100, 100.2}}, 0), 20, detail).size() == 0);
 }

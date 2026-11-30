@@ -1,3 +1,20 @@
+# 2.83.0
+
+* Preserve "spindle" polygons, and the narrow parts of polygons, that are too
+  narrow to survive being rounded to tile coordinates. Previously something
+  like a 1-meter buffer around a long linestring would collapse away to nothing
+  at most zoom levels, except for scattered fragments wherever the rounding
+  happened to keep its two sides apart. Now, before rounding, Tippecanoe looks
+  for edges that have an oppositely-directed edge less than √2 tile units away
+  that is not just the other side of a corner, and unions a one-unit-wide strip
+  along each of them into the cleaned polygon, so the narrow parts come out as
+  continuous lines one (or sometimes two) units thick. Where a polygon is
+  already thick enough, the strips lie within it and change nothing. Long,
+  narrow polygons whose perimeter is more than 8 times the tiny polygon size
+  are also no longer combined into tiny-polygon squares, though they still
+  are once the zoom level is low enough that they are shorter than that.
+  `--no-spindle-preservation` restores the old behavior.
+
 # 2.82.0
 
 * Fix corruption of a JSON array when a non-final element was removed from it.

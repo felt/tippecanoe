@@ -10,7 +10,7 @@
 "maxzoom": "11",
 "minzoom": "5",
 "name": "macarthur name",
-"strategies": "[{\"tiny_polygons\":260},{\"tiny_polygons\":260},{\"tiny_polygons\":260},{\"tiny_polygons\":260},{\"tiny_polygons\":258},{\"tiny_polygons\":255},{\"tiny_polygons\":248},{\"tiny_polygons\":151},{\"tiny_polygons\":75},{\"tiny_polygons\":47}]",
+"strategies": "[{\"tiny_polygons\":260},{\"tiny_polygons\":260},{\"tiny_polygons\":260},{\"tiny_polygons\":260},{\"tiny_polygons\":258},{\"tiny_polygons\":255},{\"tiny_polygons\":245},{\"tiny_polygons\":150},{\"tiny_polygons\":69},{\"tiny_polygons\":45}]",
 "type": "overlay",
 "version": "2"
 }, "features": [
