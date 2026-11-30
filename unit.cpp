@@ -674,7 +674,9 @@ TEST_CASE("A polygon that collapses entirely can be replaced by its outline", "[
 	to_tile_scale(scaled, z, detail);
 	REQUIRE(clean_or_clip_poly(scaled, 0, 0, false, true).size() == 0);
 
-	drawvec outline = union_polygon_strips(drawvec(), outline_strips(geom, z, detail));
+	bool all_shared;
+	drawvec outline = union_polygon_strips(drawvec(), outline_strips(geom, z, detail, 1, 0, 0, &all_shared));
+	REQUIRE(!all_shared);
 	double area = get_mp_area(outline);
 
 	// About a pixel wide along both arms, rather than a square

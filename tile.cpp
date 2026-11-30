@@ -718,13 +718,23 @@ static void *simplification_worker(void *v) {
 						// which keeps its shape and location. Only if that too is empty,
 						// because the whole polygon is within a pixel or so, fall back to
 						// a rectangle with the polygon's area (but at least a pixel).
+						//
+						// But with --no-simplification-of-shared-nodes, a polygon whose
+						// borders are all shared with other features is left out instead,
+						// so that its neighbors close over the space without overlapping.
 						geom.clear();
+						bool all_shared = false;
 						if (world.size() > 0) {
-							geom = union_polygon_strips(drawvec(), outline_strips(world, z, out_detail));
+							geom = union_polygon_strips(drawvec(), outline_strips(world, z, out_detail, (*features)[i]->simplification,
+															    (long long) (*features)[i]->tx << (32 - z), (long long) (*features)[i]->ty << (32 - z), &all_shared));
 						}
 						if (geom.size() < 3) {
-							// area is in world coordinates, calculated before scaling down
-							geom = revive_polygon(before, area, z, out_detail);
+							if (all_shared) {
+								geom.clear();
+							} else {
+								// area is in world coordinates, calculated before scaling down
+								geom = revive_polygon(before, area, z, out_detail);
+							}
 						}
 					} else {
 						geom.clear();
