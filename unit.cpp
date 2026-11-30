@@ -10,6 +10,8 @@
 #include "jsonpull/jsonpull.h"
 #include <unistd.h>
 #include <limits.h>
+#include <tuple>
+#include <algorithm>
 
 TEST_CASE("UTF-8 enforcement", "[utf8]") {
 	REQUIRE(check_utf8("") == std::string(""));
@@ -598,4 +600,43 @@ TEST_CASE("Polygons without narrow parts get no spindle strips", "[spindle]") {
 
 	// A shape that is already exact at tile resolution can't collapse
 	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {3000, 100}, {3000, 100.2}, {100, 100.2}}, 0), 20, detail).size() == 0);
+}
+
+TEST_CASE("Spindle strips are not added where they would overlap a neighboring feature", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+	const long long px = 1LL << shift;
+
+	// A strip 0.2 pixels wide and 3000 pixels long: a "panhandle"
+	// if both sides are shared, or a coastal strip if only one is
+	long long x1 = 100 * px, x2 = 3100 * px;
+	long long y1 = 1000 * px, y2 = 1000 * px + px / 5;
+	drawvec geom = world_ring({{100, 1000}, {3100, 1000}, {3100, 1000.2}, {100, 1000.2}}, shift);
+	REQUIRE(geom[2].y == y2);
+
+	auto with_shared = [&](std::vector<shared_edge> edges) {
+		std::sort(edges.begin(), edges.end(), [](shared_edge const &a, shared_edge const &b) {
+			return std::make_tuple(a.ay, a.ax, a.by, a.bx) < std::make_tuple(b.ay, b.ax, b.by, b.bx);
+		});
+		shared_edges_map = edges.data();
+		shared_edges_count = edges.size();
+		drawvec strips = thin_polygon_strips(geom, z, detail);
+		shared_edges_map = NULL;
+		shared_edges_count = 0;
+		return strips;
+	};
+
+	// No shared edges: both long sides get strips
+	drawvec none = with_shared({});
+	REQUIRE(none.size() == 2 * 5);
+
+	// Both long sides shared with neighbors: no strips at all
+	REQUIRE(with_shared({{x1, y1, x2, y1}, {x2, y1, x1, y1}, {x1, y2, x2, y2}, {x2, y2, x1, y2}}).size() == 0);
+
+	// Only the top side (y1) shared: only the strip along the shared side,
+	// which extends away from the neighbor, is kept
+	drawvec one = with_shared({{x1, y1, x2, y1}, {x2, y1, x1, y1}});
+	REQUIRE(one.size() == 5);
+	for (auto const &d : one) {
+		REQUIRE(d.y >= 1000);
+	}
 }

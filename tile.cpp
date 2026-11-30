@@ -683,7 +683,8 @@ static void *simplification_worker(void *v) {
 		drawvec strips;
 		// (Not when the geometry has been stairstepped onto a grid, which the strips would not follow.)
 		if (t == VT_POLYGON && !prevent[P_SPINDLES] && !(additional[A_GRID_LOW_ZOOMS] && z < (*features)[i]->maxzoom)) {
-			strips = thin_polygon_strips(geom, z, out_detail);
+			strips = thin_polygon_strips(geom, z, out_detail, (*features)[i]->simplification,
+						     (long long) (*features)[i]->tx << (32 - z), (long long) (*features)[i]->ty << (32 - z));
 		}
 
 		to_tile_scale(geom, z, out_detail);

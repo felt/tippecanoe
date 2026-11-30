@@ -284,7 +284,13 @@ struct vertex {
 	draw mid;
 	draw p2;
 
-	vertex(draw one, draw joint, draw two) {
+	// Which polygon feature this vertex is part of, or -1 if it is part of a line,
+	// so that edges shared between different polygon features can be identified
+	long long feature = -1;
+
+	vertex(draw one, draw joint, draw two, long long feature_ = -1) {
+		feature = feature_;
+
 		if (one < two) {
 			p1 = one;
 			p2 = two;
@@ -305,6 +311,10 @@ struct vertex {
 			} else if (p1 == v.p1) {
 				if (p2 < v.p2) {
 					return true;
+				} else if (p2 == v.p2) {
+					if (feature < v.feature) {
+						return true;
+					}
 				}
 			}
 		}

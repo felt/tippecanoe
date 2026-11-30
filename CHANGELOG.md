@@ -14,6 +14,14 @@
   are also no longer combined into tiny-polygon squares, though they still
   are once the zoom level is low enough that they are shorter than that.
   `--no-spindle-preservation` restores the old behavior.
+* With `--no-simplification-of-shared-nodes`, also find the polygon edges that
+  are shared between different features while finding the shared nodes, and
+  don't add a spindle strip along a narrow part where it would extend past a
+  shared edge into the neighboring feature. So a panhandle between two
+  neighbors still collapses, and the features still tile exactly, but a narrow
+  part with open space on its far side, like a coastal strip, is still kept.
+  Since strips are only needed for edges that are already known to be narrow,
+  the shared edges are only looked up for those, not for every vertex.
 
 # 2.82.0
 
