@@ -22,12 +22,14 @@
   part with open space on its far side, like a coastal strip, is still kept.
   Since strips are only needed for edges that are already known to be narrow,
   the shared edges are only looked up for those, not for every vertex.
-* Fix Wagyu's snap rounding so that an edge that only touches the corner of
-  a pixel containing a vertex is no longer treated as passing through that
-  pixel. Previously, two parallel 45-degree edges one tile unit apart were
-  each snapped to the other's vertices, so a perfectly valid diagonal polygon
-  one unit wide collapsed to nothing during cleaning, leaving gaps between
-  the features on either side of it.
+* Fix Wagyu's snap rounding so that an edge that intersects no other edge
+  is no longer snapped to a hot pixel whose corner it only touches, unless
+  that hot pixel is the rounded location of an intersection. Previously, two
+  parallel 45-degree edges one tile unit apart were each snapped to the
+  other's vertices, so a perfectly valid diagonal polygon one unit wide
+  collapsed to nothing during cleaning, leaving gaps between the features on
+  either side of it. Edges that do intersect others are snapped as before,
+  which is needed to keep the result free of spikes.
 
 # 2.82.0
 

@@ -159,6 +159,9 @@ struct ring_manager {
     ring_vector<T> children;
     point_vector<T> all_points;
     hot_pixel_vector<T> hot_pixels;
+    // The hot pixels that are the rounded locations of intersections, sorted,
+    // which edges must be snapped to even if they only touch their corners
+    hot_pixel_vector<T> intersection_hot_pixels;
     hot_pixel_itr<T> current_hp_itr;
     std::deque<point<T>> points;
     std::deque<ring<T>> rings;
@@ -172,6 +175,7 @@ struct ring_manager {
         : children(),
           all_points(),
           hot_pixels(),
+          intersection_hot_pixels(),
           current_hp_itr(hot_pixels.end()),
           points(),
           rings(),
