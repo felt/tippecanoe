@@ -27,14 +27,20 @@ struct edge {
     mapbox::geometry::point<T> bot;
     mapbox::geometry::point<T> top;
     double dx;
+    // Whether this edge intersects any other edge, which is found while
+    // building the hot pixels. An edge that does not intersect any other
+    // edge is not snapped to hot pixels whose corners it only touches.
+    bool intersected = false;
 
-    edge(edge<T>&& e) noexcept : bot(std::move(e.bot)), top(std::move(e.top)), dx(std::move(e.dx)) {
+    edge(edge<T>&& e) noexcept
+        : bot(std::move(e.bot)), top(std::move(e.top)), dx(std::move(e.dx)), intersected(e.intersected) {
     }
 
     edge& operator=(edge<T>&& e) noexcept {
         bot = std::move(e.bot);
         top = std::move(e.top);
         dx = std::move(e.dx);
+        intersected = e.intersected;
         return *this;
     }
 

@@ -30,7 +30,9 @@ struct hp_intersection_swap {
             throw std::runtime_error("Trying to find intersection of lines that do not intersect");
             // LCOV_EXCL_END
         }
-        add_to_hot_pixels(round_point<T>(pt), manager);
+        b1->current_edge->intersected = true;
+        b2->current_edge->intersected = true;
+        add_intersection_to_hot_pixels(round_point<T>(pt), manager);
     }
 };
 
@@ -60,7 +62,9 @@ bool horizontals_at_top_scanbeam(T top_y,
             if (*bnd_next != nullptr && (*bnd_next)->current_edge->top.y != top_y &&
                 (*bnd_next)->current_edge->bot.y != top_y) {
                 mapbox::geometry::point<T> pt(wround<T>((*bnd_next)->current_x), top_y);
-                add_to_hot_pixels(pt, manager);
+                (*bnd_next)->current_edge->intersected = true;
+                current_edge->intersected = true;
+                add_intersection_to_hot_pixels(pt, manager);
             }
             std::iter_swap(bnd_curr, bnd_next);
             ++bnd_curr;
@@ -76,7 +80,9 @@ bool horizontals_at_top_scanbeam(T top_y,
                 if (*bnd_prev != nullptr && (*bnd_prev)->current_edge->top.y != top_y &&
                     (*bnd_prev)->current_edge->bot.y != top_y) {
                     mapbox::geometry::point<T> pt(wround<T>((*bnd_prev)->current_x), top_y);
-                    add_to_hot_pixels(pt, manager);
+                    (*bnd_prev)->current_edge->intersected = true;
+                    current_edge->intersected = true;
+                    add_intersection_to_hot_pixels(pt, manager);
                 }
                 std::iter_swap(bnd_curr, bnd_prev);
                 --bnd_curr;

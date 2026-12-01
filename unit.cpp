@@ -6,9 +6,13 @@
 #include "mvt.hpp"
 #include "projection.hpp"
 #include "geometry.hpp"
+#include "polygon.hpp"
 #include "jsonpull/jsonpull.h"
 #include <unistd.h>
 #include <limits.h>
+#include <tuple>
+#include <algorithm>
+#include <sstream>
 
 TEST_CASE("UTF-8 enforcement", "[utf8]") {
 	REQUIRE(check_utf8("") == std::string(""));
@@ -526,5 +530,492 @@ TEST_CASE("Polygon cleaning drops a hole that no ring can parent", "[wagyu]") {
 		size_t j = 1;
 		while (j < out.size() && out[j].op == VT_LINETO) j++;
 		REQUIRE(get_area(out, 0, j) > 0);
+	}
+}
+
+static drawvec world_ring(std::vector<std::pair<double, double>> const &pixels, int shift) {
+	drawvec ring;
+	for (size_t i = 0; i < pixels.size(); i++) {
+		ring.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO,
+				    std::llround(pixels[i].first * (1LL << shift)),
+				    std::llround(pixels[i].second * (1LL << shift))));
+	}
+	ring.push_back(draw(VT_LINETO, ring[0].x, ring[0].y));
+	if (get_area(ring, 0, ring.size()) < 0) {
+		std::reverse(ring.begin(), ring.end());
+		ring[0].op = VT_MOVETO;
+		ring[ring.size() - 1].op = VT_LINETO;
+	}
+	return ring;
+}
+
+TEST_CASE("Spindle polygons are preserved as one-pixel strips", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+
+	// A spindle 0.2 pixels wide and about 3200 pixels long, at an angle
+	double ax = 100, ay = 100, bx = 3000, by = 1500;
+	double len = std::hypot(bx - ax, by - ay);
+	double nx = -(by - ay) / len * 0.1, ny = (bx - ax) / len * 0.1;
+	drawvec geom = world_ring({{ax + nx, ay + ny}, {bx + nx, by + ny}, {bx - nx, by - ny}, {ax - nx, ay - ny}}, shift);
+
+	drawvec strips = thin_polygon_strips(geom, z, detail);
+	REQUIRE(strips.size() > 0);
+
+	drawvec scaled = geom;
+	to_tile_scale(scaled, z, detail);
+	drawvec cleaned = clean_or_clip_poly(scaled, 0, 0, false, true);
+	drawvec out = union_polygon_strips(cleaned, strips);
+
+	// Without the strips, the spindle collapses to (nearly) nothing.
+	// With them, it is a continuous line about a pixel thick.
+	REQUIRE(get_mp_area(cleaned) < len * 0.5);
+	REQUIRE(get_mp_area(out) >= len * 0.9);
+	REQUIRE(get_mp_area(out) <= len * 2.1);
+
+	size_t outer = 0;
+	for (size_t i = 0; i < out.size(); i++) {
+		if (out[i].op == VT_MOVETO) {
+			size_t j;
+			for (j = i + 1; j < out.size() && out[j].op == VT_LINETO; j++) {
+			}
+			if (get_area(out, i, j) > 0) {
+				outer++;
+			}
+			i = j - 1;
+		}
+	}
+	REQUIRE(outer == 1);
+}
+
+TEST_CASE("Polygons without narrow parts get no spindle strips", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+
+	// A big square
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {2000, 100}, {2000, 2000}, {100, 2000}}, shift), z, detail).size() == 0);
+
+	// An equilateral triangle: its corners are sharp, but not narrow
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {1100, 100}, {600, 100 + 500 * std::sqrt(3)}}, shift), z, detail).size() == 0);
+
+	// A strip 3 pixels wide is wide enough to survive rounding
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {3000, 100}, {3000, 103}, {100, 103}}, shift), z, detail).size() == 0);
+
+	// A shape that is already exact at tile resolution can't collapse
+	REQUIRE(thin_polygon_strips(world_ring({{100, 100}, {3000, 100}, {3000, 100.2}, {100, 100.2}}, 0), 20, detail).size() == 0);
+}
+
+TEST_CASE("Spindle strips are not added where they would overlap a neighboring feature", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+	const long long px = 1LL << shift;
+
+	// A strip 0.2 pixels wide and 3000 pixels long: a "panhandle"
+	// if both sides are shared, or a coastal strip if only one is
+	long long x1 = 100 * px, x2 = 3100 * px;
+	long long y1 = 1000 * px, y2 = 1000 * px + px / 5;
+	drawvec geom = world_ring({{100, 1000}, {3100, 1000}, {3100, 1000.2}, {100, 1000.2}}, shift);
+	REQUIRE(geom[2].y == y2);
+
+	auto with_shared = [&](std::vector<shared_edge> edges) {
+		std::sort(edges.begin(), edges.end(), [](shared_edge const &a, shared_edge const &b) {
+			return std::make_tuple(a.ay, a.ax, a.by, a.bx) < std::make_tuple(b.ay, b.ax, b.by, b.bx);
+		});
+		shared_edges_map = edges.data();
+		shared_edges_count = edges.size();
+		drawvec strips = thin_polygon_strips(geom, z, detail);
+		shared_edges_map = NULL;
+		shared_edges_count = 0;
+		return strips;
+	};
+
+	// No shared edges: both long sides get strips
+	drawvec none = with_shared({});
+	REQUIRE(none.size() == 2 * 5);
+
+	// Both long sides shared with neighbors: no strips at all
+	REQUIRE(with_shared({{x1, y1, x2, y1}, {x2, y1, x1, y1}, {x1, y2, x2, y2}, {x2, y2, x1, y2}}).size() == 0);
+
+	// Only the top side (y1) shared: only the strip along the shared side,
+	// which extends away from the neighbor, is kept
+	drawvec one = with_shared({{x1, y1, x2, y1}, {x2, y1, x1, y1}});
+	REQUIRE(one.size() == 5);
+	for (auto const &d : one) {
+		REQUIRE(d.y >= 1000);
+	}
+}
+
+TEST_CASE("Polygon cleaning keeps a diagonal polygon one pixel wide", "[wagyu]") {
+	// Two parallel 45-degree edges one pixel apart. Each edge passes exactly
+	// through the corner of the pixel around the other edge's endpoints.
+	// Wagyu used to count that as passing through the pixel, snap each edge
+	// to the other's endpoints, and collapse this valid polygon to nothing.
+	static const std::vector<std::pair<long long, long long>> ring = {
+		{135, 103},
+		{143, 95},
+		{143, 96},
+		{137, 102},
+		{135, 103},
+	};
+
+	drawvec geom;
+	for (size_t i = 0; i < ring.size(); i++) {
+		geom.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, ring[i].first, ring[i].second));
+	}
+	REQUIRE(get_area(geom, 0, geom.size()) == 7);
+
+	drawvec out = clean_or_clip_poly(geom, 0, 0, false, false);
+	REQUIRE(get_mp_area(out) == 7);
+}
+
+TEST_CASE("A polygon that collapses entirely can be replaced by its outline", "[spindle]") {
+	const int z = 0, detail = 12, shift = 32 - detail - z;
+
+	// An L-shaped polygon 0.2 pixels wide, with arms 1000 and 500 pixels long
+	drawvec geom = world_ring({{100, 100}, {1100, 100}, {1100, 600}, {1099.8, 600}, {1099.8, 100.2}, {100, 100.2}}, shift);
+
+	drawvec scaled = geom;
+	to_tile_scale(scaled, z, detail);
+	REQUIRE(clean_or_clip_poly(scaled, 0, 0, false, true).size() == 0);
+
+	bool all_shared;
+	drawvec outline = union_polygon_strips(drawvec(), outline_strips(geom, z, detail, 1, 0, 0, &all_shared));
+	REQUIRE(!all_shared);
+	double area = get_mp_area(outline);
+
+	// About a pixel wide along both arms, rather than a square
+	REQUIRE(area >= 1500);
+	REQUIRE(area <= 2 * 1500 + 10);
+
+	long long minx = LLONG_MAX, maxx = LLONG_MIN, miny = LLONG_MAX, maxy = LLONG_MIN;
+	for (auto const &d : outline) {
+		minx = std::min(minx, (long long) d.x);
+		maxx = std::max(maxx, (long long) d.x);
+		miny = std::min(miny, (long long) d.y);
+		maxy = std::max(maxy, (long long) d.y);
+	}
+	REQUIRE(minx >= 99);
+	REQUIRE(maxx <= 1101);
+	REQUIRE(miny >= 99);
+	REQUIRE(maxy <= 601);
+}
+
+TEST_CASE("Snapping to a layer's hot pixels keeps shared borders consistent", "[wagyu]") {
+	// A Census block (rounded to tile coordinates) and the sliver beside it,
+	// which share a long diagonal border. Rounding moved one of the block's
+	// own vertices across that border, so cleaning the block on its own snaps
+	// its copy of the border through a hot pixel that the sliver doesn't have,
+	// leaving a gap between them.
+	auto ring = [](std::vector<std::pair<long long, long long>> pts) {
+		drawvec g;
+		for (size_t i = 0; i < pts.size(); i++) {
+			g.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, pts[i].first, pts[i].second));
+		}
+		return g;
+	};
+	drawvec sliver = ring({{227, 197}, {228, 197}, {235, 226}, {235, 226}, {227, 197}});
+	drawvec block = ring({{241, 226}, {235, 226}, {228, 197}, {230, 197}, {229, 199}, {229, 202}, {231, 207}, {234, 208}, {234, 213}, {235, 218}, {238, 223}, {241, 224}, {241, 226}});
+
+	drawvec both = sliver;
+	both.insert(both.end(), block.begin(), block.end());
+	drawvec together = clean_or_clip_poly(both, 0, 0, false, false);
+
+	// Count the pixels covered by the two cleaned together that neither covers
+	// when cleaned separately, and the pixels that both cover
+	auto shards = [&](drawvec const &a, drawvec const &b, int *gaps, int *overlaps) {
+		auto x2 = [](drawvec g) {
+			for (auto &d : g) {
+				d.x *= 2;
+				d.y *= 2;
+			}
+			return g;
+		};
+		drawvec u2 = x2(together), a2 = x2(a), b2 = x2(b);
+		*gaps = *overlaps = 0;
+		for (long long y = 190; y < 230; y++) {
+			for (long long x = 220; x < 245; x++) {
+				int n = pnpoly_mp(a2, 2 * x + 1, 2 * y + 1) + pnpoly_mp(b2, 2 * x + 1, 2 * y + 1);
+				if (n == 0 && pnpoly_mp(u2, 2 * x + 1, 2 * y + 1)) {
+					(*gaps)++;
+				}
+				if (n > 1) {
+					(*overlaps)++;
+				}
+			}
+		}
+	};
+
+	drawvec s1 = sliver, b1 = block;
+	int gaps, overlaps;
+	shards(clean_or_clip_poly(s1, 0, 0, false, false), clean_or_clip_poly(b1, 0, 0, false, false), &gaps, &overlaps);
+	REQUIRE(gaps > 0);
+
+	hot_pixel_list hot = layer_hot_pixels({&sliver, &block});
+	bool ok1, ok2;
+	drawvec s2 = clean_polygon_with_hot_pixels(sliver, drawvec(), hot, &ok1);
+	drawvec b2 = clean_polygon_with_hot_pixels(block, drawvec(), hot, &ok2);
+	REQUIRE(ok1);
+	REQUIRE(ok2);
+	shards(s2, b2, &gaps, &overlaps);
+	REQUIRE(gaps == 0);
+	REQUIRE(overlaps == 0);
+}
+
+TEST_CASE("Consistent snapping doesn't make neighboring polygons' edges cross", "[wagyu]") {
+	// Five Census blocks around a sliver whose sides crossed each other when
+	// rounded to tile coordinates. With closed hot pixels, edges passing
+	// diagonally through pixel corners were snapped into zigzags that visited
+	// the same pixels in different orders, and edges of two neighboring blocks
+	// crossed each other. With half-open hot pixels, they only meet at vertices.
+	auto parse = [](const char *s) {
+		drawvec g;
+		std::istringstream in(s);
+		std::string tok;
+		while (in >> tok) {
+			bool m = tok[0] == 'M';
+			if (m) {
+				tok = tok.substr(1);
+			}
+			long long x, y;
+			sscanf(tok.c_str(), "%lld,%lld", &x, &y);
+			g.push_back(draw(m ? VT_MOVETO : VT_LINETO, x, y));
+		}
+		g.push_back(draw(VT_LINETO, (long long) g[0].x, (long long) g[0].y));
+		return g;
+	};
+	std::vector<drawvec> in = {
+		parse("M196,147 196,147 196,149 199,147 198,146 199,146 200,147 200,148 201,149 200,150 203,150 203,155 204,154 204,155 207,158 207,158 201,152 203,153 203,150 200,150 201,149 198,146 199,148 197,148 198,149 196,147"),
+		parse("M196,149 196,147 199,145 200,147 199,146 198,146 199,147 196,149"),
+		parse("M198,146 201,149 200,150 203,150 203,153 201,152 207,158 206,162 192,162 192,148 196,147 198,149 197,148 199,148 198,146"),
+		parse("M200,148 207,148 207,158 204,155 204,154 203,155 203,150 200,150 201,149 200,148"),
+		parse("M199,145 207,144 207,148 200,148 200,147 199,145"),
+	};
+
+	std::vector<drawvec const *> ptrs;
+	for (auto const &g : in) {
+		ptrs.push_back(&g);
+	}
+	hot_pixel_list hot = layer_hot_pixels(ptrs);
+
+	std::vector<drawvec> out;
+	for (auto const &g : in) {
+		bool ok;
+		out.push_back(clean_polygon_with_hot_pixels(g, drawvec(), hot, &ok));
+		REQUIRE(ok);
+	}
+
+	auto orient = [](draw const &a, draw const &b, draw const &c) {
+		long long v = ((long long) b.x - a.x) * ((long long) c.y - a.y) - ((long long) b.y - a.y) * ((long long) c.x - a.x);
+		return (v > 0) - (v < 0);
+	};
+	size_t crossings = 0;
+	for (size_t a = 0; a < out.size(); a++) {
+		for (size_t b = a + 1; b < out.size(); b++) {
+			for (size_t i = 0; i + 1 < out[a].size(); i++) {
+				if (out[a][i + 1].op != VT_LINETO) {
+					continue;
+				}
+				for (size_t j = 0; j + 1 < out[b].size(); j++) {
+					if (out[b][j + 1].op != VT_LINETO) {
+						continue;
+					}
+					draw const &p1 = out[a][i], &p2 = out[a][i + 1], &q1 = out[b][j], &q2 = out[b][j + 1];
+					if (orient(p1, p2, q1) * orient(p1, p2, q2) < 0 && orient(q1, q2, p1) * orient(q1, q2, p2) < 0) {
+						crossings++;
+					}
+				}
+			}
+		}
+	}
+	REQUIRE(crossings == 0);
+}
+
+TEST_CASE("Overlaps between polygons go to the earlier polygon", "[wagyu]") {
+	auto ring = [](std::vector<std::pair<long long, long long>> pts) {
+		drawvec g;
+		for (size_t i = 0; i < pts.size(); i++) {
+			g.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, pts[i].first, pts[i].second));
+		}
+		g.push_back(draw(VT_LINETO, pts[0].first, pts[0].second));
+		if (get_area(g, 0, g.size()) < 0) {
+			std::reverse(g.begin(), g.end());
+			g[0].op = VT_MOVETO;
+			g[g.size() - 1].op = VT_LINETO;
+		}
+		return g;
+	};
+
+	// Two squares that overlap in a 2x10 strip, without sharing any edges
+	drawvec first = ring({{0, 0}, {10, 0}, {10, 10}, {0, 10}});
+	drawvec second = ring({{8, 0}, {20, 0}, {20, 10}, {8, 10}});
+	// and one that shares a border with the first in the same direction,
+	// so that it covers the same triangle beside it
+	drawvec third = ring({{0, 10}, {10, 10}, {5, 5}});
+
+	// Clean them consistently first, as tippecanoe does, which splits
+	// each square's edges where the other's corners touch them
+	hot_pixel_list hot = layer_hot_pixels({&first, &second, &third});
+	bool ok;
+	first = clean_polygon_with_hot_pixels(first, drawvec(), hot, &ok);
+	second = clean_polygon_with_hot_pixels(second, drawvec(), hot, &ok);
+	third = clean_polygon_with_hot_pixels(third, drawvec(), hot, &ok);
+	std::vector<drawvec *> geoms = {&first, &second, &third};
+
+	REQUIRE(remove_overlaps(geoms, &hot) == 2);
+	REQUIRE(get_mp_area(first) == 100);
+	REQUIRE(get_mp_area(second) == 100);
+	REQUIRE(get_mp_area(third) == 0);
+}
+
+TEST_CASE("Removing overlaps doesn't snap the polygons again", "[wagyu]") {
+	// Census blocks around a half-pixel triangle (in Dane County tile 8/64/93),
+	// as rounded to tile coordinates, in order of sequence number. Consistent
+	// snapping leaves the triangle in one of them, whose diagonal edge then
+	// passes through the corner of the hot pixel of the vertex beside it.
+	// Removing that block's overlap with another must not snap it again,
+	// which collapsed the triangle and left a hole.
+	auto parse = [](const char *s) {
+		drawvec g;
+		std::istringstream in(s);
+		std::string tok;
+		while (in >> tok) {
+			bool m = tok[0] == 'M';
+			if (m) {
+				tok = tok.substr(1);
+			}
+			long long x, y;
+			sscanf(tok.c_str(), "%lld,%lld", &x, &y);
+			g.push_back(draw(m ? VT_MOVETO : VT_LINETO, x, y));
+		}
+		g.push_back(draw(VT_LINETO, (long long) g[0].x, (long long) g[0].y));
+		return g;
+	};
+	std::vector<drawvec> in = {
+		parse("M65,245 65,244 66,244 66,244 66,245 65,245"),
+		parse("M66,244 66,244 65,244 65,244 66,244"),
+		parse("M67,244 67,244 67,244 67,244 67,243 67,243 67,243 67,243 67,243 67,244"),
+		parse("M66,244 66,244 66,244 67,245 67,244 67,245 67,245 66,245 66,245 66,245 66,244"),
+		parse("M66,244 66,244 66,244 66,244 67,244 67,244 67,244 67,244 66,244 66,244"),
+		parse("M68,242 67,243 67,243 66,243 66,242 67,242 68,242 67,243 68,243"),
+		parse("M65,244 65,245 65,245 65,245 65,245 65,244"),
+		parse("M64,244 65,245 64,245 64,244 64,244"),
+		parse("M65,244 65,244 65,244 64,244 64,244 65,244"),
+		parse("M65,244 65,244 66,244 66,244 66,244 66,244 65,244"),
+		parse("M66,244 67,244 67,244 67,244 67,244 67,244 66,244 66,244 66,244"),
+		parse("M69,240 71,238 73,237 73,241 69,240"),
+		parse("M66,243 66,243 66,243 66,243 66,244 66,244 65,244 65,244 66,243"),
+		parse("M67,244 67,243 68,243 68,243 68,243 68,244 67,244"),
+		parse("M67,243 67,243 67,243 68,243 68,243 65,244"),
+		parse("M61,244 63,239 66,235 69,234 69,236 67,236 68,241 68,242 67,242 67,241 65,242 65,243 65,243 65,244 64,244 64,243 62,244 62,244 61,244"),
+		parse("M65,245 65,245 65,244 65,244 65,244 65,244 65,244 65,244 65,244 65,244 65,244 65,243 65,243 65,243 65,244 65,244 65,244 65,244 65,245"),
+		parse("M67,244 67,244 68,244 68,244 68,244 68,244 68,244 68,244 73,245 73,245 73,249 72,249 71,249 71,249 69,249 66,247 66,247 66,247 66,245 67,245 67,245 67,245 67,244 67,244"),
+		parse("M64,244 64,245 64,245 64,244 64,244"),
+		parse("M66,244 67,244 67,245 67,244 67,245 66,244"),
+		parse("M69,243 68,244 68,244 68,243 68,243 68,243 68,243 69,243"),
+		parse("M68,241 67,236 69,236 69,240 68,241"),
+		parse("M73,241 73,243 73,244 68,244 68,244 68,244 69,243 68,243 67,243 68,242 68,241 69,240 73,241"),
+		parse("M67,243 67,244 67,244 67,243 67,243"),
+		parse("M65,244 65,243 66,243 66,242 66,243 65,244"),
+		parse("M66,242 66,242 66,242 66,242 66,243 66,242"),
+		parse("M63,244 64,244 64,245 63,245 63,244"),
+		parse("M64,245 64,244 64,245 64,245 64,245"),
+		parse("M65,244 65,244 65,244 65,244 65,245 65,244 65,244"),
+		parse("M66,244 66,243 66,243 66,243 66,243 67,242 66,242 66,243 67,243 67,243 67,243 67,244 66,244 66,244 66,244 66,244"),
+		parse("M67,244 67,244 66,244 66,244 67,244"),
+		parse("M67,245 67,244 67,245 67,245"),
+		parse("M73,245 68,244 68,244 73,244 73,245"),
+		parse("M64,244 64,244 64,244 64,244 64,244"),
+		parse("M65,243 65,243 65,242 67,241 67,242 66,243 66,242 66,242 66,242 66,242 66,243 65,243"),
+		parse("M69,236 71,238 69,240 69,236"),
+		parse("M64,245 64,245 64,244 64,244 64,245"),
+		parse("M66,244 66,244 66,244 66,244 66,244 66,245 66,245 66,245 66,245 66,245 65,245 66,245 66,244 66,244 63,244 63,244 64,244"),
+		parse("M65,244 65,245 64,244 64,244 63,244 63,244 63,245 63,244 63,244"),
+		parse("M65,245 67,243 67,243")
+	};
+
+	std::vector<drawvec const *> ptrs;
+	for (auto const &g : in) {
+		ptrs.push_back(&g);
+	}
+	hot_pixel_list hot = layer_hot_pixels(ptrs);
+
+	std::vector<drawvec> out;
+	for (auto const &g : in) {
+		bool ok;
+		out.push_back(clean_polygon_with_hot_pixels(g, drawvec(), hot, &ok));
+	}
+	std::vector<drawvec *> geoms;
+	for (auto &g : out) {
+		geoms.push_back(&g);
+	}
+	remove_overlaps(geoms, &hot);
+
+	// Sample the area (with coordinates doubled, so the samples are at
+	// quarter-pixel offsets that are never on a boundary)
+	for (auto &g : out) {
+		for (auto &d : g) {
+			d.x *= 4;
+			d.y *= 4;
+		}
+	}
+	size_t overlaps = 0;
+	for (long long y = 238 * 4 + 1; y < 245 * 4; y += 2) {
+		for (long long x = 62 * 4 + 1; x < 70 * 4; x += 2) {
+			size_t n = 0;
+			for (auto const &g : out) {
+				n += pnpoly_mp(g, x, y);
+			}
+			if (n > 1) {
+				overlaps++;
+			}
+		}
+	}
+	REQUIRE(overlaps == 0);
+
+	// The triangle between (67, 241), (67, 242), and (66, 242) is covered once
+	size_t n = 0;
+	for (auto const &g : out) {
+		n += pnpoly_mp(g, 4 * 67 - 1, 4 * 242 - 1);
+	}
+	REQUIRE(n == 1);
+}
+
+TEST_CASE("Overlaps are found where one polygon's edge runs past another's vertices", "[wagyu]") {
+	auto ring = [](std::vector<std::pair<long long, long long>> pts) {
+		drawvec g;
+		for (size_t i = 0; i < pts.size(); i++) {
+			g.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, pts[i].first, pts[i].second));
+		}
+		g.push_back(draw(VT_LINETO, pts[0].first, pts[0].second));
+		if (get_area(g, 0, g.size()) < 0) {
+			std::reverse(g.begin(), g.end());
+			g[0].op = VT_MOVETO;
+			g[g.size() - 1].op = VT_LINETO;
+		}
+		return g;
+	};
+
+	// A sliver whose long top edge runs along the top of a square, through its
+	// corners but without vertices there, and which covers part of the square.
+	// None of the vertices or edge midpoints of either is strictly inside the
+	// other, and they share no edges, until the sliver's edge is split at the
+	// square's corners.
+	drawvec square = ring({{99, 235}, {100, 235}, {100, 236}, {99, 236}});
+	drawvec sliver = ring({{93, 235}, {104, 235}, {93, 236}});
+	std::vector<drawvec *> geoms = {&square, &sliver};
+
+	REQUIRE(remove_overlaps(geoms, NULL) == 1);
+	REQUIRE(get_mp_area(square) == 1);
+
+	// No point is covered by both
+	auto x4 = [](drawvec g) {
+		for (auto &d : g) {
+			d.x *= 4;
+			d.y *= 4;
+		}
+		return g;
+	};
+	drawvec s4 = x4(square), l4 = x4(sliver);
+	for (long long y = 235 * 4 + 1; y < 236 * 4; y += 2) {
+		for (long long x = 93 * 4 + 1; x < 104 * 4; x += 2) {
+			REQUIRE(pnpoly_mp(s4, x, y) + pnpoly_mp(l4, x, y) <= 1);
+		}
 	}
 }
