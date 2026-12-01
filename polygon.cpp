@@ -826,41 +826,62 @@ size_t remove_overlaps(std::vector<drawvec *> const &geoms, hot_pixel_list const
 			continue;
 		}
 
-		mapbox::geometry::multi_polygon<long long> result;
-		try {
-			mapbox::geometry::wagyu::wagyu<long long> wagyu;
-			add_rings(wagyu, *geoms[i], mapbox::geometry::wagyu::polygon_type_subject, 1);
-			drawvec all = *geoms[i];
-			for (size_t earlier : overlaps[i]) {
-				add_rings(wagyu, *geoms[earlier], mapbox::geometry::wagyu::polygon_type_clip, 1);
-				all.insert(all.end(), geoms[earlier]->begin(), geoms[earlier]->end());
+		// The polygons have already been snapped, and their edges don't cross,
+		// so the difference doesn't need any new vertices. Snapping them again at
+		// tile resolution could still bend their edges (for example, a 45-degree
+		// edge through the corner of the hot pixel of the vertex beside it) and
+		// collapse parts of them, so do it at a higher resolution, where the
+		// vertices are far from each other's hot pixels, and use the result if
+		// it does only have the original vertices. Otherwise, snap at tile
+		// resolution to the layer's hot pixels, consistently with the rest.
+		drawvec out;
+		bool done = false;
+		for (long long scale : {16LL, 1LL}) {
+			mapbox::geometry::multi_polygon<long long> result;
+			try {
+				mapbox::geometry::wagyu::wagyu<long long> wagyu;
+				add_rings(wagyu, *geoms[i], mapbox::geometry::wagyu::polygon_type_subject, scale);
+				drawvec all = *geoms[i];
+				for (size_t earlier : overlaps[i]) {
+					add_rings(wagyu, *geoms[earlier], mapbox::geometry::wagyu::polygon_type_clip, scale);
+					all.insert(all.end(), geoms[earlier]->begin(), geoms[earlier]->end());
+				}
+				if (scale == 1 && hot != NULL) {
+					std::vector<mapbox::geometry::point<long long>> near = hot_pixels_near(all, *hot);
+					if (near.size() > 0) {
+						wagyu.add_hot_pixels(near);
+					}
+				}
+				wagyu.execute(mapbox::geometry::wagyu::clip_type_difference, result, mapbox::geometry::wagyu::fill_type_positive, mapbox::geometry::wagyu::fill_type_positive);
+			} catch (std::runtime_error &e) {
+				continue;
 			}
-			// Snap the same way as the polygons were cleaned, so the result
-			// stays consistent with them.
-			if (hot != NULL) {
-				std::vector<mapbox::geometry::point<long long>> near = hot_pixels_near(all, *hot);
-				if (near.size() > 0) {
-					wagyu.add_hot_pixels(near);
+
+			out.clear();
+			bool exact = true;
+			for (auto const &poly : result) {
+				for (auto const &ring : poly) {
+					for (size_t k = 0; k < ring.size(); k++) {
+						if (ring[k].x % scale != 0 || ring[k].y % scale != 0) {
+							exact = false;
+						}
+						out.emplace_back(k == 0 ? VT_MOVETO : VT_LINETO, ring[k].x / scale, ring[k].y / scale);
+					}
+					if (ring.size() > 0 && (ring.front().x != ring.back().x || ring.front().y != ring.back().y)) {
+						out.emplace_back(VT_LINETO, ring.front().x / scale, ring.front().y / scale);
+					}
 				}
 			}
-			wagyu.execute(mapbox::geometry::wagyu::clip_type_difference, result, mapbox::geometry::wagyu::fill_type_positive, mapbox::geometry::wagyu::fill_type_positive);
-		} catch (std::runtime_error &e) {
-			continue;
+			if (exact) {
+				done = true;
+				break;
+			}
 		}
 
-		drawvec out;
-		for (auto const &poly : result) {
-			for (auto const &ring : poly) {
-				for (size_t k = 0; k < ring.size(); k++) {
-					out.emplace_back(k == 0 ? VT_MOVETO : VT_LINETO, ring[k].x, ring[k].y);
-				}
-				if (ring.size() > 0 && (ring.front().x != ring.back().x || ring.front().y != ring.back().y)) {
-					out.emplace_back(VT_LINETO, ring.front().x, ring.front().y);
-				}
-			}
+		if (done) {
+			*geoms[i] = std::move(out);
+			changed++;
 		}
-		*geoms[i] = std::move(out);
-		changed++;
 	}
 
 	return changed;
