@@ -36,6 +36,18 @@
   borders that the polygon shares with other features, and a polygon whose
   borders are all shared is left out entirely, so that its neighbors close
   over the space instead of being overlapped.
+* With --no-simplification-of-shared-nodes, snap-round the polygons of each
+  layer in a tile consistently with each other. Wagyu snaps each edge to the
+  "hot pixels" (vertices and rounded intersections) that it passes through,
+  but each polygon was cleaned on its own, with only its own hot pixels, so a
+  border shared by two polygons could be bent through a hot pixel in one of
+  them and not the other, leaving a shard gap or overlap between them. Now the
+  hot pixels of all the polygons in the layer are found first, and each polygon
+  is snapped to the ones near it as well as its own, so shared borders are
+  snapped identically. For Dane County Census blocks at -D8 -d8 -pt -pn, this
+  reduces the gaps between blocks at z9 and z10 from 55 and 155 pixels to 13
+  and 23, and the overlaps from 113 and 175 to 56 and 59, and takes about 7%
+  longer for Natural Earth countries at -z8 -pn.
 * Fix Wagyu's snap rounding so that an edge that intersects no other edge
   is no longer snapped to a hot pixel whose corner it only touches, unless
   that hot pixel is the rounded location of an intersection. Previously, two

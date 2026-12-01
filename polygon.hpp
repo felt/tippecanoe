@@ -38,8 +38,23 @@ double unshared_perimeter(drawvec const &geom, size_t i, size_t j, long long ox,
 // already cover the space, and *all_shared is set if every edge was shared.
 drawvec outline_strips(drawvec const &geom, int z, int detail, double simplification, long long ox, long long oy, bool *all_shared);
 
+// Hot pixels for snap rounding, as (y, x) in tile coordinates, sorted
+typedef std::vector<std::pair<long long, long long>> hot_pixel_list;
+
 // Union the strips from thin_polygon_strips() with a cleaned polygon
-// (both in tile coordinates)
-drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips);
+// (both in tile coordinates). If `hot` is provided, the result is snapped
+// to those hot pixels as in clean_polygon_with_hot_pixels().
+drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips, hot_pixel_list const *hot = NULL);
+
+// The hot pixels (vertices and rounded intersections) of all the polygons in
+// `geoms` (in tile coordinates), so that each of them can be cleaned with
+// clean_polygon_with_hot_pixels() and edges that they share are snapped
+// identically in each, instead of differently depending on which other
+// vertices each polygon happens to have.
+hot_pixel_list layer_hot_pixels(std::vector<drawvec const *> const &geoms);
+
+// Clean a polygon (in tile coordinates), snapping its edges to the hot pixels
+// from layer_hot_pixels() as well as its own. Sets *ok to false if that fails.
+drawvec clean_polygon_with_hot_pixels(drawvec const &geom, hot_pixel_list const &hot, bool *ok);
 
 #endif

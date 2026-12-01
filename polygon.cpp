@@ -523,7 +523,33 @@ static void add_rings(mapbox::geometry::wagyu::wagyu<long long> &wagyu, drawvec 
 // at `scale` times tile resolution, and round the result back to tile resolution.
 // Returns false, rather than exiting, if wagyu fails, since the callers have
 // a valid polygon to fall back on.
-static bool wagyu_union(drawvec const &subject, drawvec const *clip, long long scale, drawvec &out, bool require_exact) {
+// The hot pixels from `hot` (sorted by y, then x) that are within a pixel of
+// the bounding box of `geom`, which are the only ones its edges could touch
+static std::vector<mapbox::geometry::point<long long>> hot_pixels_near(drawvec const &geom, hot_pixel_list const &hot) {
+	std::vector<mapbox::geometry::point<long long>> out;
+	if (geom.size() == 0 || hot.size() == 0) {
+		return out;
+	}
+
+	long long minx = LLONG_MAX, miny = LLONG_MAX, maxx = LLONG_MIN, maxy = LLONG_MIN;
+	for (auto const &d : geom) {
+		minx = std::min(minx, (long long) d.x);
+		miny = std::min(miny, (long long) d.y);
+		maxx = std::max(maxx, (long long) d.x);
+		maxy = std::max(maxy, (long long) d.y);
+	}
+
+	for (long long y = miny - 1; y <= maxy + 1; y++) {
+		auto it = std::lower_bound(hot.begin(), hot.end(), std::make_pair(y, minx - 1));
+		for (; it != hot.end() && it->first == y && it->second <= maxx + 1; ++it) {
+			out.emplace_back(it->second, it->first);
+		}
+	}
+
+	return out;
+}
+
+static bool wagyu_union(drawvec const &subject, drawvec const *clip, long long scale, drawvec &out, bool require_exact, hot_pixel_list const *hot = NULL) {
 	mapbox::geometry::multi_polygon<long long> result;
 
 	try {
@@ -531,6 +557,16 @@ static bool wagyu_union(drawvec const &subject, drawvec const *clip, long long s
 		add_rings(wagyu, subject, mapbox::geometry::wagyu::polygon_type_subject, scale);
 		if (clip != NULL) {
 			add_rings(wagyu, *clip, mapbox::geometry::wagyu::polygon_type_clip, scale);
+		}
+		if (hot != NULL && scale == 1) {
+			drawvec both = subject;
+			if (clip != NULL) {
+				both.insert(both.end(), clip->begin(), clip->end());
+			}
+			std::vector<mapbox::geometry::point<long long>> near = hot_pixels_near(both, *hot);
+			if (near.size() > 0) {
+				wagyu.add_hot_pixels(near);
+			}
 		}
 		wagyu.execute(mapbox::geometry::wagyu::clip_type_union, result, mapbox::geometry::wagyu::fill_type_positive, mapbox::geometry::wagyu::fill_type_non_zero);
 	} catch (std::runtime_error &e) {
@@ -555,7 +591,7 @@ static bool wagyu_union(drawvec const &subject, drawvec const *clip, long long s
 	return true;
 }
 
-drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips) {
+drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips, hot_pixel_list const *hot) {
 	if (strips.size() == 0) {
 		return geom;
 	}
@@ -586,8 +622,14 @@ drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips) {
 
 	// Clean the rounded union at tile resolution, the same way
 	// clean_or_clip_poly() would, but without exiting on failure.
+	// (Or, if there is a set of hot pixels to snap to consistently
+	// with other features, at tile resolution with those.)
 	drawvec out;
-	if (wagyu_union(unioned, NULL, 16, out, true)) {
+	if (hot != NULL) {
+		if (wagyu_union(unioned, NULL, 1, out, false, hot)) {
+			return out;
+		}
+	} else if (wagyu_union(unioned, NULL, 16, out, true)) {
 		return out;
 	}
 	if (wagyu_union(unioned, NULL, 1, out, false)) {
@@ -597,4 +639,32 @@ drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips) {
 		return out;
 	}
 	return geom;
+}
+
+hot_pixel_list layer_hot_pixels(std::vector<drawvec const *> const &geoms) {
+	hot_pixel_list out;
+
+	try {
+		mapbox::geometry::wagyu::wagyu<long long> wagyu;
+		for (auto const *g : geoms) {
+			add_rings(wagyu, *g, mapbox::geometry::wagyu::polygon_type_subject, 1);
+		}
+		for (auto const &p : wagyu.hot_pixels()) {
+			out.emplace_back(p.y, p.x);
+		}
+	} catch (std::runtime_error &e) {
+		// Without a consistent set of hot pixels, each feature is
+		// just snapped to its own, as it would otherwise be.
+		out.clear();
+	}
+
+	std::sort(out.begin(), out.end());
+	out.erase(std::unique(out.begin(), out.end()), out.end());
+	return out;
+}
+
+drawvec clean_polygon_with_hot_pixels(drawvec const &geom, hot_pixel_list const &hot, bool *ok) {
+	drawvec out;
+	*ok = wagyu_union(geom, NULL, 1, out, false, &hot);
+	return out;
 }

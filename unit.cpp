@@ -695,3 +695,64 @@ TEST_CASE("A polygon that collapses entirely can be replaced by its outline", "[
 	REQUIRE(miny >= 99);
 	REQUIRE(maxy <= 601);
 }
+
+TEST_CASE("Snapping to a layer's hot pixels keeps shared borders consistent", "[wagyu]") {
+	// A Census block (rounded to tile coordinates) and the sliver beside it,
+	// which share a long diagonal border. Rounding moved one of the block's
+	// own vertices across that border, so cleaning the block on its own snaps
+	// its copy of the border through a hot pixel that the sliver doesn't have,
+	// leaving a gap between them.
+	auto ring = [](std::vector<std::pair<long long, long long>> pts) {
+		drawvec g;
+		for (size_t i = 0; i < pts.size(); i++) {
+			g.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, pts[i].first, pts[i].second));
+		}
+		return g;
+	};
+	drawvec sliver = ring({{227, 197}, {228, 197}, {235, 226}, {235, 226}, {227, 197}});
+	drawvec block = ring({{241, 226}, {235, 226}, {228, 197}, {230, 197}, {229, 199}, {229, 202}, {231, 207}, {234, 208}, {234, 213}, {235, 218}, {238, 223}, {241, 224}, {241, 226}});
+
+	drawvec both = sliver;
+	both.insert(both.end(), block.begin(), block.end());
+	drawvec together = clean_or_clip_poly(both, 0, 0, false, false);
+
+	// Count the pixels covered by the two cleaned together that neither covers
+	// when cleaned separately, and the pixels that both cover
+	auto shards = [&](drawvec const &a, drawvec const &b, int *gaps, int *overlaps) {
+		auto x2 = [](drawvec g) {
+			for (auto &d : g) {
+				d.x *= 2;
+				d.y *= 2;
+			}
+			return g;
+		};
+		drawvec u2 = x2(together), a2 = x2(a), b2 = x2(b);
+		*gaps = *overlaps = 0;
+		for (long long y = 190; y < 230; y++) {
+			for (long long x = 220; x < 245; x++) {
+				int n = pnpoly_mp(a2, 2 * x + 1, 2 * y + 1) + pnpoly_mp(b2, 2 * x + 1, 2 * y + 1);
+				if (n == 0 && pnpoly_mp(u2, 2 * x + 1, 2 * y + 1)) {
+					(*gaps)++;
+				}
+				if (n > 1) {
+					(*overlaps)++;
+				}
+			}
+		}
+	};
+
+	drawvec s1 = sliver, b1 = block;
+	int gaps, overlaps;
+	shards(clean_or_clip_poly(s1, 0, 0, false, false), clean_or_clip_poly(b1, 0, 0, false, false), &gaps, &overlaps);
+	REQUIRE(gaps > 0);
+
+	hot_pixel_list hot = layer_hot_pixels({&sliver, &block});
+	bool ok1, ok2;
+	drawvec s2 = clean_polygon_with_hot_pixels(sliver, hot, &ok1);
+	drawvec b2 = clean_polygon_with_hot_pixels(block, hot, &ok2);
+	REQUIRE(ok1);
+	REQUIRE(ok2);
+	shards(s2, b2, &gaps, &overlaps);
+	REQUIRE(gaps == 0);
+	REQUIRE(overlaps == 0);
+}

@@ -162,6 +162,8 @@ struct ring_manager {
     // The hot pixels that are the rounded locations of intersections, sorted,
     // which edges must be snapped to even if they only touch their corners
     hot_pixel_vector<T> intersection_hot_pixels;
+    // Snap edges to every hot pixel they touch, even ones whose corners they only touch
+    bool snap_all_corners = false;
     hot_pixel_itr<T> current_hp_itr;
     std::deque<point<T>> points;
     std::deque<ring<T>> rings;

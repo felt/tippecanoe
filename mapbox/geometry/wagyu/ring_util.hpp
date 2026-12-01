@@ -220,7 +220,7 @@ void hot_pixel_set_left_to_right(T y,
         if (!add_end_point && itr->x == end_x) {
             continue;
         }
-        if ((itr->x < x_min_inward || itr->x > x_max_inward) && !bnd.current_edge->intersected &&
+        if ((itr->x < x_min_inward || itr->x > x_max_inward) && !rings.snap_all_corners && !bnd.current_edge->intersected &&
             !std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), *itr,
                                 hot_pixel_sorter<T>())) {
             continue;
@@ -270,7 +270,7 @@ void hot_pixel_set_right_to_left(T y,
         if (!add_end_point && itr->x == end_x) {
             continue;
         }
-        if ((itr->x < x_min_inward || itr->x > x_max_inward) && !bnd.current_edge->intersected &&
+        if ((itr->x < x_min_inward || itr->x > x_max_inward) && !rings.snap_all_corners && !bnd.current_edge->intersected &&
             !std::binary_search(rings.intersection_hot_pixels.begin(), rings.intersection_hot_pixels.end(), *itr,
                                 hot_pixel_sorter<T>())) {
             continue;
