@@ -749,8 +749,8 @@ TEST_CASE("Snapping to a layer's hot pixels keeps shared borders consistent", "[
 
 	hot_pixel_list hot = layer_hot_pixels({&sliver, &block});
 	bool ok1, ok2;
-	drawvec s2 = clean_polygon_with_hot_pixels(sliver, hot, &ok1);
-	drawvec b2 = clean_polygon_with_hot_pixels(block, hot, &ok2);
+	drawvec s2 = clean_polygon_with_hot_pixels(sliver, drawvec(), hot, &ok1);
+	drawvec b2 = clean_polygon_with_hot_pixels(block, drawvec(), hot, &ok2);
 	REQUIRE(ok1);
 	REQUIRE(ok2);
 	shards(s2, b2, &gaps, &overlaps);
@@ -797,7 +797,7 @@ TEST_CASE("Consistent snapping doesn't make neighboring polygons' edges cross", 
 	std::vector<drawvec> out;
 	for (auto const &g : in) {
 		bool ok;
-		out.push_back(clean_polygon_with_hot_pixels(g, hot, &ok));
+		out.push_back(clean_polygon_with_hot_pixels(g, drawvec(), hot, &ok));
 		REQUIRE(ok);
 	}
 
@@ -853,9 +853,9 @@ TEST_CASE("Overlaps between polygons go to the earlier polygon", "[wagyu]") {
 	// each square's edges where the other's corners touch them
 	hot_pixel_list hot = layer_hot_pixels({&first, &second, &third});
 	bool ok;
-	first = clean_polygon_with_hot_pixels(first, hot, &ok);
-	second = clean_polygon_with_hot_pixels(second, hot, &ok);
-	third = clean_polygon_with_hot_pixels(third, hot, &ok);
+	first = clean_polygon_with_hot_pixels(first, drawvec(), hot, &ok);
+	second = clean_polygon_with_hot_pixels(second, drawvec(), hot, &ok);
+	third = clean_polygon_with_hot_pixels(third, drawvec(), hot, &ok);
 	std::vector<drawvec *> geoms = {&first, &second, &third};
 
 	REQUIRE(remove_overlaps(geoms, &hot) == 2);
@@ -939,7 +939,7 @@ TEST_CASE("Removing overlaps doesn't snap the polygons again", "[wagyu]") {
 	std::vector<drawvec> out;
 	for (auto const &g : in) {
 		bool ok;
-		out.push_back(clean_polygon_with_hot_pixels(g, hot, &ok));
+		out.push_back(clean_polygon_with_hot_pixels(g, drawvec(), hot, &ok));
 	}
 	std::vector<drawvec *> geoms;
 	for (auto &g : out) {

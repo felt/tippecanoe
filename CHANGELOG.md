@@ -59,9 +59,15 @@
   overlapping area is removed at a higher resolution than the tile, so that
   the polygon isn't snapped to tile coordinates a second time, which could
   collapse parts of it that the first snapping had left, and leave holes.
-  Where spindle strips made two polygons' edges cross, removing the overlap
-  has to snap the crossing to tile coordinates, which can leave a smaller
-  overlap, so this is repeated until no overlaps are left (at most 4 times). For Dane County Census blocks at -D8 -d8 -pt -pn, this
+  Where two polygons' edges still cross, removing the overlap has to snap
+  the crossing to tile coordinates, which can leave a smaller overlap, so
+  this is repeated until no overlaps are left (at most 4 times).
+* In this mode, the spindle strips are unioned with each polygon in the same
+  pass that cleans it, and their hot pixels are included in the layer's, so
+  every polygon is snapped only once. Unioning the strips afterwards snapped
+  the whole polygon a second time, which could bend its borders differently
+  from those of the neighbors it shares them with, which weren't snapped
+  again, so that their edges crossed. For Dane County Census blocks at -D8 -d8 -pt -pn, this
   reduces the gaps between blocks at z9 and z10 from 55 and 155 pixels to 13
   and 23, and the overlaps from 113 and 175 to 56 and 59, and takes about 7%
   longer for Natural Earth countries at -z8 -pn.

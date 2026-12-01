@@ -54,8 +54,11 @@ drawvec union_polygon_strips(drawvec const &geom, drawvec const &strips, hot_pix
 hot_pixel_list layer_hot_pixels(std::vector<drawvec const *> const &geoms);
 
 // Clean a polygon (in tile coordinates), snapping its edges to the hot pixels
-// from layer_hot_pixels() as well as its own. Sets *ok to false if that fails.
-drawvec clean_polygon_with_hot_pixels(drawvec const &geom, hot_pixel_list const &hot, bool *ok);
+// from layer_hot_pixels() as well as its own, and union it with its spindle
+// strips (from thin_polygon_strips(), which may be empty) in the same pass,
+// so that it is only snapped once. The strips should have been included in
+// layer_hot_pixels(). Sets *ok to false if that fails.
+drawvec clean_polygon_with_hot_pixels(drawvec const &geom, drawvec const &strips, hot_pixel_list const &hot, bool *ok);
 
 // Polygons (in tile coordinates, in order of priority) that have been cleaned
 // with consistent snapping should tile without crossing, but where rounding

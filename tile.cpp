@@ -741,9 +741,14 @@ static void *simplification_worker(void *v) {
 					}
 				}
 
+				// With the layer's hot pixels, clean the polygon and union it with its
+				// spindle strips in the same pass, so that it is only snapped once.
+				// (Snapping it again would not necessarily leave it the same,
+				// and the other polygons it shares borders with would not be
+				// snapped again to match.)
 				bool cleaned = false;
 				if (hot != NULL && geom.size() < 100000) {
-					geom = clean_polygon_with_hot_pixels(before, *hot, &cleaned);
+					geom = clean_polygon_with_hot_pixels(before, sf.strips, *hot, &cleaned);
 					if (!cleaned) {
 						geom = before;
 					}
@@ -751,8 +756,8 @@ static void *simplification_worker(void *v) {
 				if (!cleaned) {
 					// we can try scaling up because this is now tile scale
 					coalesce_polygon(geom, true);
+					geom = union_polygon_strips(geom, sf.strips, hot);
 				}
-				geom = union_polygon_strips(geom, sf.strips, hot);
 				if (additional[A_DEBUG_POLYGON]) {
 					check_polygon(geom);
 				}
@@ -2578,10 +2583,16 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 			for (int snap_pass = consistent_snapping ? 1 : 0; snap_pass <= (consistent_snapping ? 2 : 0); snap_pass++) {
 				if (snap_pass == 2) {
+					// The hot pixels include those of the spindle strips, which are
+					// unioned with the polygons as they are cleaned, so that where the
+					// strips meet other polygons, they are snapped consistently too.
 					std::map<long long, std::vector<drawvec const *>> layer_polygons;
-					for (auto const &f : features) {
-						if (f->t == VT_POLYGON) {
-							layer_polygons[f->layer].push_back(&f->geometry);
+					for (size_t i = 0; i < features.size(); i++) {
+						if (features[i]->t == VT_POLYGON) {
+							layer_polygons[features[i]->layer].push_back(&features[i]->geometry);
+							if (simplified[i].strips.size() > 0) {
+								layer_polygons[features[i]->layer].push_back(&simplified[i].strips);
+							}
 						}
 					}
 					for (auto const &lp : layer_polygons) {

@@ -664,9 +664,9 @@ hot_pixel_list layer_hot_pixels(std::vector<drawvec const *> const &geoms) {
 	return out;
 }
 
-drawvec clean_polygon_with_hot_pixels(drawvec const &geom, hot_pixel_list const &hot, bool *ok) {
+drawvec clean_polygon_with_hot_pixels(drawvec const &geom, drawvec const &strips, hot_pixel_list const &hot, bool *ok) {
 	drawvec out;
-	*ok = wagyu_union(geom, NULL, 1, out, false, &hot);
+	*ok = wagyu_union(geom, strips.size() > 0 ? &strips : NULL, 1, out, false, &hot);
 	return out;
 }
 
