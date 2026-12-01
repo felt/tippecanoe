@@ -53,10 +53,15 @@
   area it covered is covered by both of its neighbors, that area is removed
   from all but the earliest of them. These overlaps are found from edges that
   two polygons share in the same direction, which neighbors that tile exactly
-  never do, and from vertices of one polygon strictly inside another. The
+  never do, and from vertices and edge midpoints of one polygon strictly
+  inside another, after splitting each polygon's edges wherever another
+  polygon's vertex lies on them. The
   overlapping area is removed at a higher resolution than the tile, so that
   the polygon isn't snapped to tile coordinates a second time, which could
-  collapse parts of it that the first snapping had left, and leave holes. For Dane County Census blocks at -D8 -d8 -pt -pn, this
+  collapse parts of it that the first snapping had left, and leave holes.
+  Where spindle strips made two polygons' edges cross, removing the overlap
+  has to snap the crossing to tile coordinates, which can leave a smaller
+  overlap, so this is repeated until no overlaps are left (at most 4 times). For Dane County Census blocks at -D8 -d8 -pt -pn, this
   reduces the gaps between blocks at z9 and z10 from 55 and 155 pixels to 13
   and 23, and the overlaps from 113 and 175 to 56 and 59, and takes about 7%
   longer for Natural Earth countries at -z8 -pn.

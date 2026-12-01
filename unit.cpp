@@ -976,3 +976,46 @@ TEST_CASE("Removing overlaps doesn't snap the polygons again", "[wagyu]") {
 	}
 	REQUIRE(n == 1);
 }
+
+TEST_CASE("Overlaps are found where one polygon's edge runs past another's vertices", "[wagyu]") {
+	auto ring = [](std::vector<std::pair<long long, long long>> pts) {
+		drawvec g;
+		for (size_t i = 0; i < pts.size(); i++) {
+			g.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, pts[i].first, pts[i].second));
+		}
+		g.push_back(draw(VT_LINETO, pts[0].first, pts[0].second));
+		if (get_area(g, 0, g.size()) < 0) {
+			std::reverse(g.begin(), g.end());
+			g[0].op = VT_MOVETO;
+			g[g.size() - 1].op = VT_LINETO;
+		}
+		return g;
+	};
+
+	// A sliver whose long top edge runs along the top of a square, through its
+	// corners but without vertices there, and which covers part of the square.
+	// None of the vertices or edge midpoints of either is strictly inside the
+	// other, and they share no edges, until the sliver's edge is split at the
+	// square's corners.
+	drawvec square = ring({{99, 235}, {100, 235}, {100, 236}, {99, 236}});
+	drawvec sliver = ring({{93, 235}, {104, 235}, {93, 236}});
+	std::vector<drawvec *> geoms = {&square, &sliver};
+
+	REQUIRE(remove_overlaps(geoms, NULL) == 1);
+	REQUIRE(get_mp_area(square) == 1);
+
+	// No point is covered by both
+	auto x4 = [](drawvec g) {
+		for (auto &d : g) {
+			d.x *= 4;
+			d.y *= 4;
+		}
+		return g;
+	};
+	drawvec s4 = x4(square), l4 = x4(sliver);
+	for (long long y = 235 * 4 + 1; y < 236 * 4; y += 2) {
+		for (long long x = 93 * 4 + 1; x < 104 * 4; x += 2) {
+			REQUIRE(pnpoly_mp(s4, x, y) + pnpoly_mp(l4, x, y) <= 1);
+		}
+	}
+}

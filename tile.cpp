@@ -2648,7 +2648,15 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						layer_geoms.push_back(g.second);
 					}
 					auto hot = hot_pixels_by_layer.find(lp.first);
-					remove_overlaps(layer_geoms, hot != hot_pixels_by_layer.end() ? &hot->second : NULL);
+					// Removing an overlap between polygons whose edges cross (which
+					// spindle strips can make them do) has to snap the new vertices
+					// where they cross, which can leave a smaller overlap, so repeat
+					// until there are none left, or a few times at most.
+					for (int attempt = 0; attempt < 4; attempt++) {
+						if (remove_overlaps(layer_geoms, hot != hot_pixels_by_layer.end() ? &hot->second : NULL) == 0) {
+							break;
+						}
+					}
 				}
 			}
 
