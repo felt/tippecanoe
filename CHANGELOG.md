@@ -44,7 +44,11 @@
   them and not the other, leaving a shard gap or overlap between them. Now the
   hot pixels of all the polygons in the layer are found first, and each polygon
   is snapped to the ones near it as well as its own, so shared borders are
-  snapped identically. For Dane County Census blocks at -D8 -d8 -pt -pn, this
+  snapped identically. In this mode the hot pixels are treated as half-open,
+  [x - 0.5, x + 0.5) by [y - 0.5, y + 0.5), as in Hobby's snap rounding,
+  rather than as closed squares, because edges passing diagonally through
+  pixel corners otherwise zigzagged through the same pixels in different
+  orders in different polygons, and could cross each other. For Dane County Census blocks at -D8 -d8 -pt -pn, this
   reduces the gaps between blocks at z9 and z10 from 55 and 155 pixels to 13
   and 23, and the overlaps from 113 and 175 to 56 and 59, and takes about 7%
   longer for Natural Earth countries at -z8 -pn.
