@@ -57,4 +57,13 @@ hot_pixel_list layer_hot_pixels(std::vector<drawvec const *> const &geoms);
 // from layer_hot_pixels() as well as its own. Sets *ok to false if that fails.
 drawvec clean_polygon_with_hot_pixels(drawvec const &geom, hot_pixel_list const &hot, bool *ok);
 
+// Polygons (in tile coordinates, in order of priority) that have been cleaned
+// with consistent snapping should tile without crossing, but where rounding
+// turned a narrow polygon between two others inside out, the area it covered
+// may be covered by both of its neighbors. Remove each such overlapping area
+// from all but the first of the polygons that cover it. Returns how many
+// polygons were changed.
+// `hot` is the hot pixels of the layer, from layer_hot_pixels(), if any.
+size_t remove_overlaps(std::vector<drawvec *> const &geoms, hot_pixel_list const *hot);
+
 #endif

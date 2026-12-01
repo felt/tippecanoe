@@ -2629,6 +2629,29 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 				}
 			}
 
+			// After consistent snapping, give any area that is covered by more than one
+			// polygon in a layer (because rounding turned a narrow polygon between them
+			// inside out) to the one that comes first, as with other tiebreaks.
+			if (consistent_snapping) {
+				std::map<long long, std::vector<std::pair<long long, drawvec *>>> layer_polygons;
+				for (auto const &f : features) {
+					if (f->t == VT_POLYGON && f->geometry.size() > 0) {
+						layer_polygons[f->layer].emplace_back(f->seq, &f->geometry);
+					}
+				}
+				for (auto &lp : layer_polygons) {
+					std::stable_sort(lp.second.begin(), lp.second.end(), [](std::pair<long long, drawvec *> const &a, std::pair<long long, drawvec *> const &b) {
+						return a.first < b.first;
+					});
+					std::vector<drawvec *> layer_geoms;
+					for (auto const &g : lp.second) {
+						layer_geoms.push_back(g.second);
+					}
+					auto hot = hot_pixels_by_layer.find(lp.first);
+					remove_overlaps(layer_geoms, hot != hot_pixels_by_layer.end() ? &hot->second : NULL);
+				}
+			}
+
 			for (size_t i = 0; i < features.size(); i++) {
 				signed char t = features[i]->t;
 

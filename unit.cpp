@@ -826,3 +826,40 @@ TEST_CASE("Consistent snapping doesn't make neighboring polygons' edges cross", 
 	}
 	REQUIRE(crossings == 0);
 }
+
+TEST_CASE("Overlaps between polygons go to the earlier polygon", "[wagyu]") {
+	auto ring = [](std::vector<std::pair<long long, long long>> pts) {
+		drawvec g;
+		for (size_t i = 0; i < pts.size(); i++) {
+			g.push_back(draw(i == 0 ? VT_MOVETO : VT_LINETO, pts[i].first, pts[i].second));
+		}
+		g.push_back(draw(VT_LINETO, pts[0].first, pts[0].second));
+		if (get_area(g, 0, g.size()) < 0) {
+			std::reverse(g.begin(), g.end());
+			g[0].op = VT_MOVETO;
+			g[g.size() - 1].op = VT_LINETO;
+		}
+		return g;
+	};
+
+	// Two squares that overlap in a 2x10 strip, without sharing any edges
+	drawvec first = ring({{0, 0}, {10, 0}, {10, 10}, {0, 10}});
+	drawvec second = ring({{8, 0}, {20, 0}, {20, 10}, {8, 10}});
+	// and one that shares a border with the first in the same direction,
+	// so that it covers the same triangle beside it
+	drawvec third = ring({{0, 10}, {10, 10}, {5, 5}});
+
+	// Clean them consistently first, as tippecanoe does, which splits
+	// each square's edges where the other's corners touch them
+	hot_pixel_list hot = layer_hot_pixels({&first, &second, &third});
+	bool ok;
+	first = clean_polygon_with_hot_pixels(first, hot, &ok);
+	second = clean_polygon_with_hot_pixels(second, hot, &ok);
+	third = clean_polygon_with_hot_pixels(third, hot, &ok);
+	std::vector<drawvec *> geoms = {&first, &second, &third};
+
+	REQUIRE(remove_overlaps(geoms, &hot) == 2);
+	REQUIRE(get_mp_area(first) == 100);
+	REQUIRE(get_mp_area(second) == 100);
+	REQUIRE(get_mp_area(third) == 0);
+}
