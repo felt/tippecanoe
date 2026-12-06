@@ -35,18 +35,18 @@ all: tippecanoe tippecanoe-enumerate tippecanoe-decode tile-join unit tippecanoe
 docs: man/tippecanoe.1
 
 install: tippecanoe tippecanoe-enumerate tippecanoe-decode tile-join tippecanoe-json-tool tippecanoe-overzoom
-	mkdir -p $(PREFIX)/bin
-	mkdir -p $(MANDIR)
-	cp tippecanoe $(PREFIX)/bin/tippecanoe
-	cp tippecanoe-enumerate $(PREFIX)/bin/tippecanoe-enumerate
-	cp tippecanoe-decode $(PREFIX)/bin/tippecanoe-decode
-	cp tippecanoe-json-tool $(PREFIX)/bin/tippecanoe-json-tool
-	cp tippecanoe-overzoom $(PREFIX)/bin/tippecanoe-overzoom
-	cp tile-join $(PREFIX)/bin/tile-join
-	cp man/tippecanoe.1 $(MANDIR)/tippecanoe.1
+	mkdir -p $(DESTDIR)$(PREFIX)/bin
+	mkdir -p $(DESTDIR)$(MANDIR)
+	cp tippecanoe $(DESTDIR)$(PREFIX)/bin/tippecanoe
+	cp tippecanoe-enumerate $(DESTDIR)$(PREFIX)/bin/tippecanoe-enumerate
+	cp tippecanoe-decode $(DESTDIR)$(PREFIX)/bin/tippecanoe-decode
+	cp tippecanoe-json-tool $(DESTDIR)$(PREFIX)/bin/tippecanoe-json-tool $(DESTDIR)$(PREFIX)/bin/tippecanoe-overzoom
+	cp tippecanoe-overzoom $(DESTDIR)$(PREFIX)/bin/tippecanoe-overzoom
+	cp tile-join $(DESTDIR)$(PREFIX)/bin/tile-join
+	cp man/tippecanoe.1 $(DESTDIR)$(MANDIR)/tippecanoe.1
 
 uninstall:
-	rm $(PREFIX)/bin/tippecanoe $(PREFIX)/bin/tippecanoe-enumerate $(PREFIX)/bin/tippecanoe-decode $(PREFIX)/bin/tile-join $(MANDIR)/tippecanoe.1 $(PREFIX)/bin/tippecanoe-json-tool
+	rm $(DESTDIR)$(PREFIX)/bin/tippecanoe $(DESTDIR)$(PREFIX)/bin/tippecanoe-enumerate $(DESTDIR)$(PREFIX)/bin/tippecanoe-decode $(DESTDIR)$(PREFIX)/bin/tile-join $(DESTDIR)$(MANDIR)/tippecanoe.1 $(DESTDIR)$(PREFIX)/bin/tippecanoe-json-tool $(DESTDIR)$(PREFIX)/bin/tippecanoe-overzoom
 
 # The man page is generated from README.md by go-md2man, which is packaged for
 # most systems (`brew install go-md2man`, `apt-get install go-md2man`) or can be
