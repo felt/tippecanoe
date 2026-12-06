@@ -40,7 +40,7 @@ install: tippecanoe tippecanoe-enumerate tippecanoe-decode tile-join tippecanoe-
 	cp tippecanoe $(DESTDIR)$(PREFIX)/bin/tippecanoe
 	cp tippecanoe-enumerate $(DESTDIR)$(PREFIX)/bin/tippecanoe-enumerate
 	cp tippecanoe-decode $(DESTDIR)$(PREFIX)/bin/tippecanoe-decode
-	cp tippecanoe-json-tool $(DESTDIR)$(PREFIX)/bin/tippecanoe-json-tool $(DESTDIR)$(PREFIX)/bin/tippecanoe-overzoom
+	cp tippecanoe-json-tool $(DESTDIR)$(PREFIX)/bin/tippecanoe-json-tool
 	cp tippecanoe-overzoom $(DESTDIR)$(PREFIX)/bin/tippecanoe-overzoom
 	cp tile-join $(DESTDIR)$(PREFIX)/bin/tile-join
 	cp man/tippecanoe.1 $(DESTDIR)$(MANDIR)/tippecanoe.1
