@@ -16,15 +16,15 @@ namespace mapbox {
 namespace geometry {
 namespace wagyu {
 
-static void interrupt_reset(void) {
+static inline void interrupt_reset(void) {
     WAGYU_INTERRUPT_REQUESTED = false;
 }
 
-static void interrupt_request(void) {
+static inline void interrupt_request(void) {
     WAGYU_INTERRUPT_REQUESTED = true;
 }
 
-static void interrupt_check(void) {
+static inline void interrupt_check(void) {
     if (WAGYU_INTERRUPT_REQUESTED) {
         interrupt_reset();
         throw std::runtime_error("Wagyu interrupted");
@@ -40,7 +40,7 @@ namespace mapbox {
 namespace geometry {
 namespace wagyu {
 
-static void interrupt_check(void) {
+static inline void interrupt_check(void) {
 }
 
 } // namespace wagyu

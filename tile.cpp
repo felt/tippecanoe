@@ -48,6 +48,7 @@
 #include "attribute.hpp"
 #include "thread.hpp"
 #include "shared_borders.hpp"
+#include "polygon.hpp"
 #include "jsonpull/jsonpull.h"
 #include "plugin.hpp"
 
@@ -529,6 +530,16 @@ static void rewrite(serial_feature const &osf, int z, int nextzoom, int maxzoom,
 	}
 }
 
+// What the first pass of simplification (simplifying and rounding a feature)
+// leaves for the second pass (cleaning it) to use
+struct simplified_feature {
+	double area = 0;	// in world coordinates, before simplification
+	drawvec strips;		// spindle strips to union with the cleaned polygon
+	drawvec world;		// the polygon as simplified, but before rounding
+	drawvec original;	// the polygon before simplification, with consistent snapping
+	bool gridded = false;	// stairstepped onto a grid
+};
+
 // This is the parameter block passed to each simplification worker thread
 struct simplification_worker_arg {
 	std::vector<std::shared_ptr<serial_feature>> *features = NULL;
@@ -539,6 +550,14 @@ struct simplification_worker_arg {
 	node *shared_nodes_map;
 	size_t nodepos;
 	std::string const *shared_nodes_bloom;
+
+	// 0: simplify, round, and clean each feature.
+	// 1: only simplify and round, leaving the rest in `simplified`.
+	// 2: only clean, snapping to the hot pixels of the feature's layer
+	//    in `layer_hot_pixels`, so that shared edges snap consistently.
+	int pass = 0;
+	std::vector<simplified_feature> *simplified = NULL;
+	std::map<long long, hot_pixel_list> const *layer_hot_pixels = NULL;
 };
 
 // If a polygon has collapsed away to nothing during polygon cleaning,
@@ -667,15 +686,51 @@ static void *simplification_worker(void *v) {
 	std::vector<std::shared_ptr<serial_feature>> *features = a->features;
 
 	for (size_t i = a->task; i < (*features).size(); i += a->tasks) {
-		double area = 0;
-		area = simplify_feature(&*((*features)[i]), *(a->shared_nodes), a->shared_nodes_map, a->nodepos, *(a->shared_nodes_bloom));
-
 		signed char t = (*features)[i]->t;
 		int z = (*features)[i]->z;
 		int out_detail = (*features)[i]->extra_detail;
+		simplified_feature local;
+		simplified_feature &sf = (a->simplified != NULL) ? (*a->simplified)[i] : local;
+
+		if (a->pass != 2) {
+			// The polygon as it was before it was simplified and rounded, to tell
+			// overlaps that are in the data from those that simplifying and rounding made
+			if (t == VT_POLYGON && a->pass == 1) {
+				sf.original = (*features)[i]->geometry;
+			}
+
+			sf.area = simplify_feature(&*((*features)[i]), *(a->shared_nodes), a->shared_nodes_map, a->nodepos, *(a->shared_nodes_bloom));
+
+			// stairstepped onto a grid, which strips would not follow
+			sf.gridded = additional[A_GRID_LOW_ZOOMS] && z < (*features)[i]->maxzoom;
+
+			drawvec geom = (*features)[i]->geometry;
+
+			// Before rounding to tile coordinates, find any parts of the polygon
+			// that are too narrow to survive the rounding, so they can be
+			// restored as one-pixel-wide strips after cleaning.
+			// (Not when the geometry has been stairstepped onto a grid, which the strips would not follow.)
+			if (t == VT_POLYGON && !prevent[P_SPINDLES] && !sf.gridded) {
+				sf.strips = thin_polygon_strips(geom, z, out_detail, (*features)[i]->simplification,
+								(long long) (*features)[i]->tx << (32 - z), (long long) (*features)[i]->ty << (32 - z));
+			}
+
+			// The polygon as simplified but before rounding, in case it collapses
+			// entirely and needs to be replaced by something shaped like it
+			// (which is part of spindle preservation, so not if that is turned off)
+			if (t == VT_POLYGON && !sf.gridded && !prevent[P_SPINDLES]) {
+				sf.world = geom;
+			}
+
+			to_tile_scale(geom, z, out_detail);
+			(*features)[i]->geometry = std::move(geom);
+
+			if (a->pass == 1) {
+				continue;
+			}
+		}
 
 		drawvec geom = (*features)[i]->geometry;
-		to_tile_scale(geom, z, out_detail);
 
 		if (t == VT_POLYGON) {
 			// Scaling may have made the polygon degenerate.
@@ -683,16 +738,61 @@ static void *simplification_worker(void *v) {
 			{
 				drawvec before = geom;
 
-				// we can try scaling up because this is now tile scale
-				coalesce_polygon(geom, true);
+				// If there is a set of hot pixels for the whole layer, snap to them
+				// so that edges shared with other features are snapped identically.
+				hot_pixel_list const *hot = NULL;
+				if (a->layer_hot_pixels != NULL) {
+					auto found = a->layer_hot_pixels->find((*features)[i]->layer);
+					if (found != a->layer_hot_pixels->end()) {
+						hot = &found->second;
+					}
+				}
+
+				// With the layer's hot pixels, clean the polygon and union it with its
+				// spindle strips in the same pass, so that it is only snapped once.
+				// (Snapping it again would not necessarily leave it the same,
+				// and the other polygons it shares borders with would not be
+				// snapped again to match.)
+				bool cleaned = false;
+				if (hot != NULL && geom.size() < 100000) {
+					geom = clean_polygon_with_hot_pixels(before, sf.strips, *hot, &cleaned);
+					if (!cleaned) {
+						geom = before;
+					}
+				}
+				if (!cleaned) {
+					// we can try scaling up because this is now tile scale
+					coalesce_polygon(geom, true);
+					geom = union_polygon_strips(geom, sf.strips, hot);
+				}
 				if (additional[A_DEBUG_POLYGON]) {
 					check_polygon(geom);
 				}
 
 				if (geom.size() < 3) {
-					if (area > 0) {
-						// area is in world coordinates, calculated before scaling down
-						geom = revive_polygon(before, area, z, out_detail);
+					if (sf.area > 0) {
+						// Replace the polygon with a line one pixel wide along its outline,
+						// which keeps its shape and location. Only if that too is empty,
+						// because the whole polygon is within a pixel or so, fall back to
+						// a rectangle with the polygon's area (but at least a pixel).
+						//
+						// But with --no-simplification-of-shared-nodes, a polygon whose
+						// borders are all shared with other features is left out instead,
+						// so that its neighbors close over the space without overlapping.
+						geom.clear();
+						bool all_shared = false;
+						if (sf.world.size() > 0) {
+							geom = union_polygon_strips(drawvec(), outline_strips(sf.world, z, out_detail, (*features)[i]->simplification,
+															      (long long) (*features)[i]->tx << (32 - z), (long long) (*features)[i]->ty << (32 - z), &all_shared));
+						}
+						if (geom.size() < 3) {
+							if (all_shared) {
+								geom.clear();
+							} else {
+								// area is in world coordinates, calculated before scaling down
+								geom = revive_polygon(before, sf.area, z, out_detail);
+							}
+						}
 					} else {
 						geom.clear();
 					}
@@ -704,6 +804,14 @@ static void *simplification_worker(void *v) {
 			(*features)[i]->index = i;
 		}
 		(*features)[i]->geometry = std::move(geom);
+
+		// The intermediate state is no longer needed, except for the original
+		// polygon, which overlap removal uses after this pass
+		drawvec original = std::move(sf.original);
+		sf = simplified_feature();
+		if (a->pass == 2) {
+			sf.original = std::move(original);
+		}
 	}
 
 	return NULL;
@@ -1758,7 +1866,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 		key_pool key_pool;
 
-		std::vector<std::atomic<bool> > within(child_shards);
+		std::vector<std::atomic<bool>> within(child_shards);
 		std::vector<long long> start_geompos(child_shards);
 		for (size_t i = 0; i < (size_t) child_shards; i++) {
 			within[i] = false;
@@ -2156,10 +2264,19 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			if (sf.t == VT_POLYGON) {
 				bool simplified_away_by_reduction = false;
 
+				// How much of a ring's length spindle preservation would be able to preserve
+				std::function<double(drawvec const &, size_t, size_t)> spindle_length;
+				if (!prevent[P_SPINDLES]) {
+					long long ox = (long long) tx << (32 - z), oy = (long long) ty << (32 - z);
+					spindle_length = [ox, oy](drawvec const &g, size_t i, size_t j) {
+						return unshared_perimeter(g, i, j, ox, oy);
+					};
+				}
+
 				bool prevent_tiny = prevent[P_TINY_POLYGON_REDUCTION] ||
 						    (prevent[P_TINY_POLYGON_REDUCTION_AT_MAXZOOM] && z == maxzoom);
 				if (!prevent_tiny && !additional[A_GRID_LOW_ZOOMS]) {
-					sf.geometry = reduce_tiny_poly(sf.geometry, z, line_detail, &still_need_simplification_after_reduction, &simplified_away_by_reduction, &accum_area, tiny_polygon_size);
+					sf.geometry = reduce_tiny_poly(sf.geometry, z, line_detail, &still_need_simplification_after_reduction, &simplified_away_by_reduction, &accum_area, tiny_polygon_size, spindle_length);
 					if (simplified_away_by_reduction) {
 						strategy.tiny_polygons++;
 					}
@@ -2465,7 +2582,36 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 				tasks = 1;
 			}
 
-			{
+			// With --no-simplification-of-shared-nodes, features that share borders are
+			// meant to tile exactly, so after they have all been simplified and rounded,
+			// find the hot pixels of all the polygons in each layer, so that each polygon
+			// can be snapped to them and the borders they share are snapped identically.
+			bool consistent_snapping = prevent[P_SIMPLIFY_SHARED_NODES];
+			std::vector<simplified_feature> simplified;
+			std::map<long long, hot_pixel_list> hot_pixels_by_layer;
+			if (consistent_snapping) {
+				simplified.resize(features.size());
+			}
+
+			for (int snap_pass = consistent_snapping ? 1 : 0; snap_pass <= (consistent_snapping ? 2 : 0); snap_pass++) {
+				if (snap_pass == 2) {
+					// The hot pixels include those of the spindle strips, which are
+					// unioned with the polygons as they are cleaned, so that where the
+					// strips meet other polygons, they are snapped consistently too.
+					std::map<long long, std::vector<drawvec const *>> layer_polygons;
+					for (size_t i = 0; i < features.size(); i++) {
+						if (features[i]->t == VT_POLYGON) {
+							layer_polygons[features[i]->layer].push_back(&features[i]->geometry);
+							if (simplified[i].strips.size() > 0) {
+								layer_polygons[features[i]->layer].push_back(&simplified[i].strips);
+							}
+						}
+					}
+					for (auto const &lp : layer_polygons) {
+						hot_pixels_by_layer[lp.first] = layer_hot_pixels(lp.second);
+					}
+				}
+
 				std::vector<pthread_t> pthreads(tasks);
 				std::vector<simplification_worker_arg> args;
 				args.resize(tasks);
@@ -2477,6 +2623,13 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 					args[i].shared_nodes_map = shared_nodes_map;
 					args[i].nodepos = nodepos;
 					args[i].shared_nodes_bloom = &shared_nodes_bloom;
+					args[i].pass = snap_pass;
+					if (consistent_snapping) {
+						args[i].simplified = &simplified;
+					}
+					if (snap_pass == 2) {
+						args[i].layer_hot_pixels = &hot_pixels_by_layer;
+					}
 
 					if (tasks > 1) {
 						if (thread_create(&pthreads[i], NULL, simplification_worker, &args[i]) != 0) {
@@ -2494,6 +2647,48 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 						if (pthread_join(pthreads[i], &retval) != 0) {
 							perror("pthread_join");
+						}
+					}
+				}
+			}
+
+			// After consistent snapping, give any area that is covered by more than one
+			// polygon in a layer (because rounding turned a narrow polygon between them
+			// inside out) to the one that comes first, as with other tiebreaks.
+			if (consistent_snapping) {
+				struct layer_polygon {
+					long long seq;
+					drawvec *geometry;
+					drawvec const *original;
+					double world_scale;  // world units per tile unit
+				};
+				std::map<long long, std::vector<layer_polygon>> layer_polygons;
+				for (size_t i = 0; i < features.size(); i++) {
+					auto const &f = features[i];
+					if (f->t == VT_POLYGON && f->geometry.size() > 0) {
+						double world_scale = std::exp2(32 - z - f->extra_detail);
+						layer_polygons[f->layer].push_back(layer_polygon{f->seq, &f->geometry, &simplified[i].original, world_scale});
+					}
+				}
+				for (auto &lp : layer_polygons) {
+					std::stable_sort(lp.second.begin(), lp.second.end(), [](layer_polygon const &a, layer_polygon const &b) {
+						return a.seq < b.seq;
+					});
+					std::vector<drawvec *> layer_geoms;
+					std::vector<drawvec const *> layer_original;
+					for (auto const &g : lp.second) {
+						layer_geoms.push_back(g.geometry);
+						layer_original.push_back(g.original);
+					}
+					double world_scale = lp.second.size() > 0 ? lp.second[0].world_scale : 1;
+					auto hot = hot_pixels_by_layer.find(lp.first);
+					// Removing an overlap between polygons whose edges cross (which
+					// spindle strips can make them do) has to snap the new vertices
+					// where they cross, which can leave a smaller overlap, so repeat
+					// until there are none left, or a few times at most.
+					for (int attempt = 0; attempt < 4; attempt++) {
+						if (remove_overlaps(layer_geoms, hot != hot_pixels_by_layer.end() ? &hot->second : NULL, &layer_original, world_scale) == 0) {
+							break;
 						}
 					}
 				}
@@ -3299,7 +3494,7 @@ int traverse_zooms(int *geomfd, off_t *geom_size, char *global_stringpool, std::
 
 		std::vector<compressor> compressors(TEMP_FILES);
 		std::vector<compressor *> sub(TEMP_FILES);
-		std::vector<std::atomic<long long> > subpos(TEMP_FILES);
+		std::vector<std::atomic<long long>> subpos(TEMP_FILES);
 		std::vector<int> subfd(TEMP_FILES);
 		for (size_t j = 0; j < TEMP_FILES; j++) {
 			std::string geomname = std::string(tmpdir) + "/geom" + std::to_string(j) + ".XXXXXXXX";

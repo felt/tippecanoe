@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 #include <mapbox/geometry/point.hpp>
 #include <mapbox/geometry/polygon.hpp>
@@ -10,6 +11,18 @@
 namespace mapbox {
 namespace geometry {
 namespace wagyu {
+
+// std::gcd is C++17
+inline std::int64_t greatest_common_divisor(std::int64_t a, std::int64_t b) {
+    a = a < 0 ? -a : a;
+    b = b < 0 ? -b : b;
+    while (b != 0) {
+        std::int64_t const r = a % b;
+        a = b;
+        b = r;
+    }
+    return a;
+}
 
 template <typename T>
 double area(mapbox::geometry::linear_ring<T> const& poly) {

@@ -30,7 +30,7 @@ struct hp_intersection_swap {
             throw std::runtime_error("Trying to find intersection of lines that do not intersect");
             // LCOV_EXCL_END
         }
-        add_to_hot_pixels(round_point<T>(pt), manager);
+        add_intersection_to_hot_pixels(round_point<T>(pt), *(b1->current_edge), *(b2->current_edge), manager);
     }
 };
 
@@ -60,7 +60,7 @@ bool horizontals_at_top_scanbeam(T top_y,
             if (*bnd_next != nullptr && (*bnd_next)->current_edge->top.y != top_y &&
                 (*bnd_next)->current_edge->bot.y != top_y) {
                 mapbox::geometry::point<T> pt(wround<T>((*bnd_next)->current_x), top_y);
-                add_to_hot_pixels(pt, manager);
+                add_intersection_to_hot_pixels(pt, *((*bnd_next)->current_edge), *current_edge, manager);
             }
             std::iter_swap(bnd_curr, bnd_next);
             ++bnd_curr;
@@ -76,7 +76,7 @@ bool horizontals_at_top_scanbeam(T top_y,
                 if (*bnd_prev != nullptr && (*bnd_prev)->current_edge->top.y != top_y &&
                     (*bnd_prev)->current_edge->bot.y != top_y) {
                     mapbox::geometry::point<T> pt(wround<T>((*bnd_prev)->current_x), top_y);
-                    add_to_hot_pixels(pt, manager);
+                    add_intersection_to_hot_pixels(pt, *((*bnd_prev)->current_edge), *current_edge, manager);
                 }
                 std::iter_swap(bnd_curr, bnd_prev);
                 --bnd_curr;
@@ -185,6 +185,7 @@ void build_hot_pixels(local_minimum_list<T>& minima_list, ring_manager<T>& manag
     }
     preallocate_point_memory(manager, manager.hot_pixels.size());
     sort_hot_pixels(manager);
+    manager.minima_list = &minima_list;
 }
 } // namespace wagyu
 } // namespace geometry

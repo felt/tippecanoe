@@ -1,3 +1,92 @@
+# 2.83.0
+
+* Preserve "spindle" polygons, and the narrow parts of polygons, that are too
+  narrow to survive being rounded to tile coordinates. Previously something
+  like a 1-meter buffer around a long linestring would collapse away to nothing
+  at most zoom levels, except for scattered fragments wherever the rounding
+  happened to keep its two sides apart. Now, before rounding, Tippecanoe looks
+  for edges that have an oppositely-directed edge less than √2 tile units away
+  that is not just the other side of a corner, and unions a one-unit-wide strip
+  along each of them into the cleaned polygon, so the narrow parts come out as
+  continuous lines one (or sometimes two) units thick. Where a polygon is
+  already thick enough, the strips lie within it and change nothing. Long,
+  narrow polygons whose perimeter is more than 8 times the tiny polygon size
+  are also no longer combined into tiny-polygon squares, though they still
+  are once the zoom level is low enough that they are shorter than that.
+  `--no-spindle-preservation` restores the old behavior.
+* With `--no-simplification-of-shared-nodes`, also find the polygon edges that
+  are shared between different features while finding the shared nodes, and
+  don't add a spindle strip along a narrow part where it would extend past a
+  shared edge into the neighboring feature. So a panhandle between two
+  neighbors still collapses, and the features still tile exactly, but a narrow
+  part with open space on its far side, like a coastal strip, is still kept.
+  Since strips are only needed for edges that are already known to be narrow,
+  the shared edges are only looked up for those, not for every vertex.
+* When a polygon collapses away to nothing entirely during cleaning, replace it
+  with a line one pixel wide along its outline, so it keeps its shape and
+  location, instead of a rectangle with the polygon's area centered on the
+  average of its vertices. For long, narrow polygons, like Census blocks
+  between roads, the rectangle looked nothing like the polygon. Most polygons
+  that collapse are much smaller than a pixel, so the rectangle was also
+  usually far too big: for Dane County Census blocks at -pt, the median
+  rectangle had 11 times the area of the polygon it replaced. Polygons that
+  are within about a pixel in every direction still get the rectangle, which
+  is then one pixel. With --no-spindle-preservation, the rectangle is still
+  used. With --no-simplification-of-shared-nodes, the outline leaves out the
+  borders that the polygon shares with other features, and a polygon whose
+  borders are all shared is left out entirely, so that its neighbors close
+  over the space instead of being overlapped.
+* With --no-simplification-of-shared-nodes, snap-round the polygons of each
+  layer in a tile consistently with each other. Wagyu snaps each edge to the
+  "hot pixels" (vertices and rounded intersections) that it passes through,
+  but each polygon was cleaned on its own, with only its own hot pixels, so a
+  border shared by two polygons could be bent through a hot pixel in one of
+  them and not the other, leaving a shard gap or overlap between them. Now the
+  hot pixels of all the polygons in the layer are found first, and each polygon
+  is snapped to the ones near it as well as its own, so shared borders are
+  snapped identically. In this mode the hot pixels are treated as half-open,
+  [x - 0.5, x + 0.5) by [y - 0.5, y + 0.5), as in Hobby's snap rounding,
+  rather than as closed squares, because edges passing diagonally through
+  pixel corners otherwise zigzagged through the same pixels in different
+  orders in different polygons, and could cross each other. Then, where
+  rounding turned a narrow polygon between two others inside out, so that the
+  area it covered is covered by both of its neighbors, that area is removed
+  from all but the earliest of them. These overlaps are found from edges that
+  two polygons share in the same direction, which neighbors that tile exactly
+  never do, and from vertices and edge midpoints of one polygon strictly
+  inside another, after splitting each polygon's edges wherever another
+  polygon's vertex lies on them. The
+  overlapping area is removed at a higher resolution than the tile, so that
+  the polygon isn't snapped to tile coordinates a second time, which could
+  collapse parts of it that the first snapping had left, and leave holes.
+  Where two polygons' edges still cross, removing the overlap has to snap
+  the crossing to tile coordinates, which can leave a smaller overlap, so
+  this is repeated until no overlaps are left (at most 4 times).
+* In this mode, the spindle strips are unioned with each polygon in the same
+  pass that cleans it, and their hot pixels are included in the layer's, so
+  every polygon is snapped only once. Unioning the strips afterwards snapped
+  the whole polygon a second time, which could bend its borders differently
+  from those of the neighbors it shares them with, which weren't snapped
+  again, so that their edges crossed. For Dane County Census blocks at -D8 -d8 -pt -pn, this
+  reduces the gaps between blocks at z9 and z10 from 55 and 155 pixels to 13
+  and 23, and the overlaps from 113 and 175 to 56 and 59, and takes about 7%
+  longer for Natural Earth countries at -z8 -pn.
+* Update the vendored Wagyu to upstream master (which now includes
+  mapbox/wagyu#113, #114, and #115) plus mapbox/wagyu#116, which makes the
+  corner-touch fix from #113 faster and keeps edges as small as they were,
+  and fixes spikes, self-intersections, and "Unable to find a proper parent
+  ring" exceptions that it could produce in about 1 of 1.6 million random
+  polygons, by snapping an edge to all of the hot pixel corners it touches,
+  or to none of them.
+* Fix Wagyu's snap rounding so that an edge that intersects no other edge
+  is no longer snapped to a hot pixel whose corner it only touches, unless
+  that hot pixel is the rounded location of an intersection. Previously, two
+  parallel 45-degree edges one tile unit apart were each snapped to the
+  other's vertices, so a perfectly valid diagonal polygon one unit wide
+  collapsed to nothing during cleaning, leaving gaps between the features on
+  either side of it. Edges that do intersect others are snapped as before,
+  which is needed to keep the result free of spikes.
+
 # 2.82.0
 
 * Fix corruption of a JSON array when a non-final element was removed from it.

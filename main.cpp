@@ -56,6 +56,7 @@
 #include "geocsv.hpp"
 #include "geometry.hpp"
 #include "serial.hpp"
+#include "polygon.hpp"
 #include "options.hpp"
 #include "usage.hpp"
 #include "mvt.hpp"
@@ -1230,6 +1231,13 @@ int vertexcmp(const void *void1, const void *void2) {
 		return 1;
 	}
 
+	if (v1->feature_less(*v2)) {
+		return -1;
+	}
+	if (v2->feature_less(*v1)) {
+		return 1;
+	}
+
 	return 0;
 }
 
@@ -2043,9 +2051,77 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 		rewind(vertex_out);
 
+		// Also find the edges that are shared between different polygon features,
+		// so that spindle preservation can avoid adding strips along them
+		// that would overlap the neighboring features.
+		std::string edgename = std::string(tmpdir) + "/edge.XXXXXX";
+		int edgefd = mkstemp((char *) edgename.c_str());
+		if (edgefd < 0) {
+			perror(("mkstemp edgefile " + edgename).c_str());
+			exit(EXIT_OPEN);
+		}
+		unlink(edgename.c_str());
+		FILE *edge_out = fdopen(edgefd, "w+b");
+		if (edge_out == NULL) {
+			perror(edgename.c_str());
+			exit(EXIT_OPEN);
+		}
+		std::atomic<long long> edgepos(0);
+
+		// All the vertices with the same central point, which are adjacent after sorting
+		std::vector<vertex> group;
+		// The polygon neighbors of the central point, and which feature (vertex) each is from
+		std::vector<std::pair<draw, vertex const *>> neighbors;
+
+		auto finish_group = [&]() {
+			// A neighbor that is connected to the central point by more than one
+			// polygon feature is the other end of a shared edge
+			neighbors.clear();
+			for (auto const &g : group) {
+				if (g.is_polygon()) {
+					neighbors.emplace_back(g.p1, &g);
+					if (g.p2 != g.p1) {
+						neighbors.emplace_back(g.p2, &g);
+					}
+				}
+			}
+			std::sort(neighbors.begin(), neighbors.end(), [](std::pair<draw, vertex const *> const &a, std::pair<draw, vertex const *> const &b) {
+				if (a.first < b.first) {
+					return true;
+				} else if (a.first == b.first) {
+					return a.second->feature_less(*b.second);
+				}
+				return false;
+			});
+			for (size_t k = 0; k < neighbors.size(); k++) {
+				size_t l;
+				bool multiple = false;
+				for (l = k + 1; l < neighbors.size() && neighbors[l].first == neighbors[k].first; l++) {
+					if (!neighbors[l].second->same_feature(*neighbors[k].second)) {
+						multiple = true;
+					}
+				}
+				if (multiple) {
+					shared_edge se;
+					se.ax = group[0].mid.x * (1LL << geometry_scale);
+					se.ay = group[0].mid.y * (1LL << geometry_scale);
+					se.bx = neighbors[k].first.x * (1LL << geometry_scale);
+					se.by = neighbors[k].first.y * (1LL << geometry_scale);
+					fwrite_check((char *) &se, sizeof(shared_edge), 1, edge_out, &edgepos, "shared edges");
+				}
+				k = l - 1;
+			}
+			group.clear();
+		};
+
 		vertex prev(draw(VT_MOVETO, 0, 0), draw(VT_MOVETO, 0, 0), draw(VT_MOVETO, 0, 0));
 		vertex v(draw(VT_MOVETO, 0, 0), draw(VT_MOVETO, 0, 0), draw(VT_MOVETO, 0, 0));
 		while (fread((void *) &v, sizeof(vertex), 1, vertex_out)) {
+			if (group.size() > 0 && !(v.mid == group[0].mid)) {
+				finish_group();
+			}
+			group.push_back(v);
+
 			if (v.mid == prev.mid && (v.p1 != prev.p1 || v.p2 != prev.p2)) {
 				long long x = v.mid.x * (1LL << geometry_scale);
 				long long y = v.mid.y * (1LL << geometry_scale);
@@ -2063,8 +2139,23 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			}
 			prev = v;
 		}
+		finish_group();
 
 		fclose(vertex_out);
+
+		fflush(edge_out);
+		if (edgepos > 0) {
+			// Already sorted, because the vertices were sorted by their central point
+			// and each group's neighbors were sorted before being written
+			shared_edges_map = (shared_edge *) mmap(NULL, edgepos, PROT_READ, MAP_PRIVATE, edgefd, 0);
+			if (shared_edges_map == (shared_edge *) MAP_FAILED) {
+				perror("mmap shared edges");
+				exit(EXIT_MEMORY);
+			}
+			shared_edges_count = edgepos / sizeof(shared_edge);
+		}
+		// The mapping keeps the file alive after the FILE is closed
+		fclose(edge_out);
 	}
 
 	if (!quiet) {
@@ -3064,6 +3155,7 @@ static const struct option long_options_orig[] = {
 	{"no-tiny-polygon-reduction", no_argument, &prevent[P_TINY_POLYGON_REDUCTION], 1},
 	{"no-tiny-polygon-reduction-at-maximum-zoom", no_argument, &prevent[P_TINY_POLYGON_REDUCTION_AT_MAXZOOM], 1},
 	{"tiny-polygon-size", required_argument, 0, '~'},
+	{"no-spindle-preservation", no_argument, &prevent[P_SPINDLES], 1},
 	{"no-simplification-of-shared-nodes", no_argument, &prevent[P_SIMPLIFY_SHARED_NODES], 1},
 	{"visvalingam", no_argument, &additional[A_VISVALINGAM], 1},
 

@@ -31,12 +31,36 @@ class wagyu {
 private:
     local_minimum_list<T> minima_list;
     bool reverse_output;
+    std::vector<mapbox::geometry::point<T>> extra_hot_pixels;
 
     wagyu(wagyu const&) = delete;
     wagyu& operator=(wagyu const&) = delete;
 
 public:
-    wagyu() : minima_list(), reverse_output(false) {
+    wagyu() : minima_list(), reverse_output(false), extra_hot_pixels() {
+    }
+
+    // The hot pixels (the vertices and the rounded locations of intersections)
+    // of the rings that have been added so far. Running this on all the rings
+    // of several separate geometries, and passing the result to add_hot_pixels()
+    // for each of them, makes edges that the geometries share snap identically
+    // in each of them. This uses up the added rings, so it should be called on a
+    // wagyu that is only being used to find hot pixels, not to execute.
+    std::vector<mapbox::geometry::point<T>> hot_pixels() {
+        ring_manager<T> manager;
+        if (!minima_list.empty()) {
+            build_hot_pixels(minima_list, manager);
+        }
+        return std::move(manager.hot_pixels);
+    }
+
+    // Additional hot pixels, from hot_pixels() of a larger set of rings, for edges
+    // to be snapped to as well as the hot pixels of the rings themselves. When these
+    // are provided, edges are snapped to every hot pixel they touch, including those
+    // whose corners they only touch, so that whether a shared edge is snapped to a
+    // hot pixel does not depend on which geometry it is part of.
+    void add_hot_pixels(std::vector<mapbox::geometry::point<T>> const& pixels) {
+        extra_hot_pixels.insert(extra_hot_pixels.end(), pixels.begin(), pixels.end());
     }
 
     ~wagyu() {
@@ -126,6 +150,11 @@ public:
         interrupt_check(); // Check for interruptions
 
         build_hot_pixels(minima_list, manager);
+        if (!extra_hot_pixels.empty()) {
+            manager.snap_all_corners = true;
+            manager.hot_pixels.insert(manager.hot_pixels.end(), extra_hot_pixels.begin(), extra_hot_pixels.end());
+            sort_hot_pixels(manager);
+        }
 
         interrupt_check(); // Check for interruptions
 

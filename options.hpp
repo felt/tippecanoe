@@ -49,6 +49,7 @@
 #define P_POLYGON_SPLIT ((int) 'p')
 #define P_SIMPLIFY ((int) 's')
 #define P_TINY_POLYGON_REDUCTION ((int) 't')
+#define P_SPINDLES ((int) 'L')
 #define P_USE_SOURCE_POLYGON_WINDING ((int) 'w')
 
 extern int prevent[256];
