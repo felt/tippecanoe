@@ -67,6 +67,9 @@ drawvec clean_polygon_with_hot_pixels(drawvec const &geom, drawvec const &strips
 // from all but the first of the polygons that cover it. Returns how many
 // polygons were changed.
 // `hot` is the hot pixels of the layer, from layer_hot_pixels(), if any.
-size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list const *hot);
+// `original`, if given, is the same polygons before they were simplified and
+// rounded, at `original_scale` units per tile unit; polygons that already
+// overlapped there keep their overlap, since it is in the data.
+size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list const *hot, std::vector<drawvec const *> const *original = NULL, double original_scale = 1);
 
 #endif

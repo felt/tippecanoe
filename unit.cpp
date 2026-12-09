@@ -1019,3 +1019,32 @@ TEST_CASE("Overlaps are found where one polygon's edge runs past another's verti
 		}
 	}
 }
+
+TEST_CASE("Overlaps that were in the original polygons are kept", "[wagyu]") {
+	auto square = [](long long x0, long long y0, long long size) {
+		drawvec g;
+		g.push_back(draw(VT_MOVETO, x0, y0));
+		g.push_back(draw(VT_LINETO, x0 + size, y0));
+		g.push_back(draw(VT_LINETO, x0 + size, y0 + size));
+		g.push_back(draw(VT_LINETO, x0, y0 + size));
+		g.push_back(draw(VT_LINETO, x0, y0));
+		return g;
+	};
+
+	// Two squares that overlap by a quarter of each, in tile coordinates,
+	// and the same before rounding, at 16 world units per tile unit
+	drawvec first = square(10, 10, 10), second = square(15, 15, 10);
+	drawvec first_original = square(160, 160, 160), second_original = square(240, 240, 160);
+	std::vector<drawvec *> geoms = {&first, &second};
+	std::vector<drawvec const *> original = {&first_original, &second_original};
+
+	REQUIRE(remove_overlaps(geoms, NULL, &original, 16) == 0);
+	REQUIRE(get_mp_area(second) == 100);
+
+	// But if they only overlap because of rounding, the overlap is removed
+	// from the second
+	drawvec abutting_original = square(320, 240, 160);
+	original[1] = &abutting_original;
+	REQUIRE(remove_overlaps(geoms, NULL, &original, 16) == 1);
+	REQUIRE(get_mp_area(second) == 75);
+}

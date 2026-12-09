@@ -857,7 +857,51 @@ static void split_at_vertices(std::vector<drawvec> &polys) {
 	}
 }
 
-size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list const *hot) {
+// The area (in the units of the coordinates, squared) where the polygons
+// `a` and `b` overlap, each by the nonzero winding rule
+static double overlap_area(drawvec const &a, drawvec const &b) {
+	long long aminx = LLONG_MAX, aminy = LLONG_MAX, amaxx = LLONG_MIN, amaxy = LLONG_MIN;
+	long long bminx = LLONG_MAX, bminy = LLONG_MAX, bmaxx = LLONG_MIN, bmaxy = LLONG_MIN;
+	for (auto const &d : a) {
+		aminx = std::min(aminx, (long long) d.x);
+		aminy = std::min(aminy, (long long) d.y);
+		amaxx = std::max(amaxx, (long long) d.x);
+		amaxy = std::max(amaxy, (long long) d.y);
+	}
+	for (auto const &d : b) {
+		bminx = std::min(bminx, (long long) d.x);
+		bminy = std::min(bminy, (long long) d.y);
+		bmaxx = std::max(bmaxx, (long long) d.x);
+		bmaxy = std::max(bmaxy, (long long) d.y);
+	}
+	if (aminx >= bmaxx || bminx >= amaxx || aminy >= bmaxy || bminy >= amaxy) {
+		return 0;
+	}
+
+	mapbox::geometry::multi_polygon<long long> result;
+	try {
+		mapbox::geometry::wagyu::wagyu<long long> wagyu;
+		add_rings(wagyu, a, mapbox::geometry::wagyu::polygon_type_subject, 1);
+		add_rings(wagyu, b, mapbox::geometry::wagyu::polygon_type_clip, 1);
+		wagyu.execute(mapbox::geometry::wagyu::clip_type_intersection, result, mapbox::geometry::wagyu::fill_type_non_zero, mapbox::geometry::wagyu::fill_type_non_zero);
+	} catch (std::runtime_error &e) {
+		return 0;
+	}
+
+	double area = 0;
+	for (auto const &poly : result) {
+		for (auto const &ring : poly) {
+			for (size_t k = 0; k < ring.size(); k++) {
+				auto const &p = ring[k];
+				auto const &q = ring[(k + 1) % ring.size()];
+				area += ((double) p.x * q.y - (double) q.x * p.y) / 2;
+			}
+		}
+	}
+	return std::fabs(area);
+}
+
+size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list const *hot, std::vector<drawvec const *> const *original, double original_scale) {
 	// Work on copies whose edges are split wherever another polygon's vertex is on
 	// them, and only copy back the polygons whose overlapping area is removed.
 	std::vector<drawvec> split;
@@ -985,6 +1029,22 @@ size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list co
 					}
 				}
 			}
+		}
+	}
+
+	// Overlaps that were already there before the polygons were simplified and
+	// rounded are in the data, not artifacts of simplification and rounding, so
+	// leave them alone. Polygons that tile exactly overlap by no area at all, so
+	// a slight overlap, less than a quarter of a pixel, doesn't count.
+	if (original != NULL) {
+		double threshold = 0.25 * original_scale * original_scale;
+		for (size_t i = 0; i < geoms.size(); i++) {
+			std::vector<size_t> &o = overlaps[i];
+			o.erase(std::remove_if(o.begin(), o.end(), [&](size_t j) {
+					return (*original)[i] != NULL && (*original)[j] != NULL &&
+					       overlap_area(*(*original)[i], *(*original)[j]) > threshold;
+				}),
+				o.end());
 		}
 	}
 

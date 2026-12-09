@@ -536,6 +536,7 @@ struct simplified_feature {
 	double area = 0;	// in world coordinates, before simplification
 	drawvec strips;		// spindle strips to union with the cleaned polygon
 	drawvec world;		// the polygon as simplified, but before rounding
+	drawvec original;	// the polygon before simplification, with consistent snapping
 	bool gridded = false;	// stairstepped onto a grid
 };
 
@@ -692,6 +693,12 @@ static void *simplification_worker(void *v) {
 		simplified_feature &sf = (a->simplified != NULL) ? (*a->simplified)[i] : local;
 
 		if (a->pass != 2) {
+			// The polygon as it was before it was simplified and rounded, to tell
+			// overlaps that are in the data from those that simplifying and rounding made
+			if (t == VT_POLYGON && a->pass == 1) {
+				sf.original = (*features)[i]->geometry;
+			}
+
 			sf.area = simplify_feature(&*((*features)[i]), *(a->shared_nodes), a->shared_nodes_map, a->nodepos, *(a->shared_nodes_bloom));
 
 			// stairstepped onto a grid, which strips would not follow
@@ -798,8 +805,13 @@ static void *simplification_worker(void *v) {
 		}
 		(*features)[i]->geometry = std::move(geom);
 
-		// The intermediate state is no longer needed
+		// The intermediate state is no longer needed, except for the original
+		// polygon, which overlap removal uses after this pass
+		drawvec original = std::move(sf.original);
 		sf = simplified_feature();
+		if (a->pass == 2) {
+			sf.original = std::move(original);
+		}
 	}
 
 	return NULL;
@@ -2644,27 +2656,38 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			// polygon in a layer (because rounding turned a narrow polygon between them
 			// inside out) to the one that comes first, as with other tiebreaks.
 			if (consistent_snapping) {
-				std::map<long long, std::vector<std::pair<long long, drawvec *>>> layer_polygons;
-				for (auto const &f : features) {
+				struct layer_polygon {
+					long long seq;
+					drawvec *geometry;
+					drawvec const *original;
+					double world_scale;  // world units per tile unit
+				};
+				std::map<long long, std::vector<layer_polygon>> layer_polygons;
+				for (size_t i = 0; i < features.size(); i++) {
+					auto const &f = features[i];
 					if (f->t == VT_POLYGON && f->geometry.size() > 0) {
-						layer_polygons[f->layer].emplace_back(f->seq, &f->geometry);
+						double world_scale = std::exp2(32 - z - f->extra_detail);
+						layer_polygons[f->layer].push_back(layer_polygon{f->seq, &f->geometry, &simplified[i].original, world_scale});
 					}
 				}
 				for (auto &lp : layer_polygons) {
-					std::stable_sort(lp.second.begin(), lp.second.end(), [](std::pair<long long, drawvec *> const &a, std::pair<long long, drawvec *> const &b) {
-						return a.first < b.first;
+					std::stable_sort(lp.second.begin(), lp.second.end(), [](layer_polygon const &a, layer_polygon const &b) {
+						return a.seq < b.seq;
 					});
 					std::vector<drawvec *> layer_geoms;
+					std::vector<drawvec const *> layer_original;
 					for (auto const &g : lp.second) {
-						layer_geoms.push_back(g.second);
+						layer_geoms.push_back(g.geometry);
+						layer_original.push_back(g.original);
 					}
+					double world_scale = lp.second.size() > 0 ? lp.second[0].world_scale : 1;
 					auto hot = hot_pixels_by_layer.find(lp.first);
 					// Removing an overlap between polygons whose edges cross (which
 					// spindle strips can make them do) has to snap the new vertices
 					// where they cross, which can leave a smaller overlap, so repeat
 					// until there are none left, or a few times at most.
 					for (int attempt = 0; attempt < 4; attempt++) {
-						if (remove_overlaps(layer_geoms, hot != hot_pixels_by_layer.end() ? &hot->second : NULL) == 0) {
+						if (remove_overlaps(layer_geoms, hot != hot_pixels_by_layer.end() ? &hot->second : NULL, &layer_original, world_scale) == 0) {
 							break;
 						}
 					}
