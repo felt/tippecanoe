@@ -26,6 +26,8 @@
 #include <climits>
 #include <algorithm>
 #include <vector>
+#include <memory>
+#include <array>
 #include <unordered_map>
 #include <tuple>
 #include <mapbox/geometry/point.hpp>
@@ -710,42 +712,82 @@ void for_each_edge(drawvec const &geom, F f) {
 }
 }  // namespace
 
-// Whether the point (px / 2, py / 2) is strictly inside the polygon `geom` by
-// the nonzero winding rule, with exact integer arithmetic. (The point is given
-// in doubled coordinates so that the midpoints of edges can be tested exactly.)
-// A point exactly on the polygon's boundary does not count as inside.
-static bool strictly_inside(drawvec const &geom, long long px, long long py) {
-	int wn = 0;
-	for (size_t i = 0; i < geom.size(); i++) {
-		if (geom[i].op == VT_MOVETO) {
-			size_t j;
-			for (j = i + 1; j < geom.size(); j++) {
-				if (geom[j].op != VT_LINETO) {
-					break;
-				}
-			}
-			for (size_t k = i; k + 1 < j; k++) {
-				long long x1 = 2 * (long long) geom[k].x, y1 = 2 * (long long) geom[k].y;
-				long long x2 = 2 * (long long) geom[k + 1].x, y2 = 2 * (long long) geom[k + 1].y;
-				long long cross = (x2 - x1) * (py - y1) - (px - x1) * (y2 - y1);
-				if (cross == 0 && std::min(x1, x2) <= px && px <= std::max(x1, x2) && std::min(y1, y2) <= py && py <= std::max(y1, y2)) {
-					return false;  // on the boundary
-				}
-				if (y1 <= py) {
-					if (y2 > py && cross > 0) {
-						wn++;
-					}
-				} else {
-					if (y2 <= py && cross < 0) {
-						wn--;
+// The edges of a polygon, in doubled coordinates, grouped into horizontal bands
+// so that testing whether a point is inside the polygon only has to look at the
+// edges in the point's band instead of all of them.
+struct banded_edges {
+	static const long long band = 32;  // in doubled coordinates, so 16 tile units
+	long long first_band = 0;
+	std::vector<std::vector<std::array<long long, 4>>> bands;
+
+	explicit banded_edges(drawvec const &geom) {
+		long long miny = LLONG_MAX, maxy = LLONG_MIN;
+		for (auto const &d : geom) {
+			miny = std::min(miny, 2 * (long long) d.y);
+			maxy = std::max(maxy, 2 * (long long) d.y);
+		}
+		if (miny > maxy) {
+			return;
+		}
+		first_band = floor_div(miny);
+		bands.resize(floor_div(maxy) - first_band + 1);
+
+		for (size_t i = 0; i < geom.size(); i++) {
+			if (geom[i].op == VT_MOVETO) {
+				size_t j;
+				for (j = i + 1; j < geom.size(); j++) {
+					if (geom[j].op != VT_LINETO) {
+						break;
 					}
 				}
+				for (size_t k = i; k + 1 < j; k++) {
+					std::array<long long, 4> e = {2 * (long long) geom[k].x, 2 * (long long) geom[k].y,
+								      2 * (long long) geom[k + 1].x, 2 * (long long) geom[k + 1].y};
+					for (long long b = floor_div(std::min(e[1], e[3])); b <= floor_div(std::max(e[1], e[3])); b++) {
+						bands[b - first_band].push_back(e);
+					}
+				}
+				i = j - 1;
 			}
-			i = j - 1;
 		}
 	}
-	return wn != 0;
-}
+
+	static long long floor_div(long long v) {
+		return (v >= 0) ? v / band : -((-v + band - 1) / band);
+	}
+
+	// Whether the point (px / 2, py / 2) is strictly inside the polygon by
+	// the nonzero winding rule, with exact integer arithmetic. (The point is given
+	// in doubled coordinates so that the midpoints of edges can be tested exactly.)
+	// A point exactly on the polygon's boundary does not count as inside.
+	bool strictly_inside(long long px, long long py) const {
+		long long b = floor_div(py) - first_band;
+		if (b < 0 || b >= (long long) bands.size()) {
+			return false;
+		}
+
+		// Every edge that a horizontal ray from the point could cross, or that
+		// the point could be on, spans the point's y, so it is in this band.
+		int wn = 0;
+		for (auto const &e : bands[b]) {
+			long long x1 = e[0], y1 = e[1], x2 = e[2], y2 = e[3];
+			long long cross = (x2 - x1) * (py - y1) - (px - x1) * (y2 - y1);
+			if (cross == 0 && std::min(x1, x2) <= px && px <= std::max(x1, x2) && std::min(y1, y2) <= py && py <= std::max(y1, y2)) {
+				return false;  // on the boundary
+			}
+			if (y1 <= py) {
+				if (y2 > py && cross > 0) {
+					wn++;
+				}
+			} else {
+				if (y2 <= py && cross < 0) {
+					wn--;
+				}
+			}
+		}
+		return wn != 0;
+	}
+};
 
 // Add a vertex to each polygon's edges wherever a vertex of any of the polygons
 // lies exactly on the edge, between its ends. This doesn't change any polygon's
@@ -856,12 +898,8 @@ size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list co
 	// isn't on the other's boundary, so the other covers both sides of it, and the
 	// edge's midpoint (or one of its ends) is strictly inside the other.
 	{
-		const long long cell = 16;
 		std::vector<long long> minx(geoms.size()), miny(geoms.size()), maxx(geoms.size()), maxy(geoms.size());
-		std::unordered_map<long long, std::vector<size_t>> grid;
-		auto key = [](long long cx, long long cy) {
-			return (cx << 32) ^ (cy & 0xFFFFFFFF);
-		};
+		long long all_minx = LLONG_MAX, all_miny = LLONG_MAX, all_maxx = LLONG_MIN, all_maxy = LLONG_MIN;
 		for (size_t i = 0; i < geoms.size(); i++) {
 			minx[i] = miny[i] = LLONG_MAX;
 			maxx[i] = maxy[i] = LLONG_MIN;
@@ -871,15 +909,45 @@ size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list co
 				maxx[i] = std::max(maxx[i], (long long) d.x);
 				maxy[i] = std::max(maxy[i], (long long) d.y);
 			}
+			all_minx = std::min(all_minx, minx[i]);
+			all_miny = std::min(all_miny, miny[i]);
+			all_maxx = std::max(all_maxx, maxx[i]);
+			all_maxy = std::max(all_maxy, maxy[i]);
+		}
+
+		// A grid of the polygons' bounding boxes, to find the polygons that each
+		// point might be inside. The cells are scaled to the extent of the
+		// geometry, so that there are at most about 128 across, and polygons
+		// whose bounding boxes would cover more than 64 cells are kept in a
+		// separate list instead, so that the grid stays small.
+		long long extent = std::max(all_maxx - all_minx, all_maxy - all_miny);
+		const long long cell = std::max(16LL, extent / 128 + 1);
+		std::unordered_map<long long, std::vector<size_t>> grid;
+		std::vector<size_t> big;
+		auto key = [](long long cx, long long cy) {
+			return (cx << 32) ^ (cy & 0xFFFFFFFF);
+		};
+		auto cell_of = [&](long long v) {
+			return (long long) std::floor(v / (double) cell);
+		};
+		for (size_t i = 0; i < geoms.size(); i++) {
 			if (geoms[i]->size() == 0) {
 				continue;
 			}
-			for (long long cx = std::floor(minx[i] / (double) cell); cx <= std::floor(maxx[i] / (double) cell); cx++) {
-				for (long long cy = std::floor(miny[i] / (double) cell); cy <= std::floor(maxy[i] / (double) cell); cy++) {
+			long long cells = (cell_of(maxx[i]) - cell_of(minx[i]) + 1) * (cell_of(maxy[i]) - cell_of(miny[i]) + 1);
+			if (cells > 64) {
+				big.push_back(i);
+				continue;
+			}
+			for (long long cx = cell_of(minx[i]); cx <= cell_of(maxx[i]); cx++) {
+				for (long long cy = cell_of(miny[i]); cy <= cell_of(maxy[i]); cy++) {
 					grid[key(cx, cy)].push_back(i);
 				}
 			}
 		}
+
+		// Each polygon's edges, indexed by band, the first time a point is tested against it
+		std::vector<std::unique_ptr<banded_edges>> banded(geoms.size());
 
 		for (size_t i = 0; i < geoms.size(); i++) {
 			// The vertices and the midpoints of the edges, in doubled coordinates
@@ -892,13 +960,15 @@ size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list co
 				}
 			}
 
+			std::vector<size_t> candidates;
 			for (auto const &pt : points) {
 				double x = pt.first / 2.0, y = pt.second / 2.0;
+				candidates = big;
 				auto found = grid.find(key(std::floor(x / cell), std::floor(y / cell)));
-				if (found == grid.end()) {
-					continue;
+				if (found != grid.end()) {
+					candidates.insert(candidates.end(), found->second.begin(), found->second.end());
 				}
-				for (size_t j : found->second) {
+				for (size_t j : candidates) {
 					if (j == i || x < minx[j] || x > maxx[j] || y < miny[j] || y > maxy[j]) {
 						continue;
 					}
@@ -907,7 +977,10 @@ size_t remove_overlaps(std::vector<drawvec *> const &geoms_in, hot_pixel_list co
 					if (std::find(o.begin(), o.end(), earlier) != o.end()) {
 						continue;
 					}
-					if (strictly_inside(*geoms[j], pt.first, pt.second)) {
+					if (!banded[j]) {
+						banded[j] = std::make_unique<banded_edges>(*geoms[j]);
+					}
+					if (banded[j]->strictly_inside(pt.first, pt.second)) {
 						o.push_back(earlier);
 					}
 				}
