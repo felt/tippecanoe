@@ -31,6 +31,12 @@ namespace geometry {
 namespace wagyu {
 
 template <typename T>
+struct edge;
+
+template <typename T>
+struct local_minimum;
+
+template <typename T>
 double area_from_point(point_ptr<T> op, std::size_t& size, mapbox::geometry::box<T>& bbox) {
     point_ptr<T> startOp = op;
     size = 0;
@@ -159,9 +165,26 @@ struct ring_manager {
     ring_vector<T> children;
     point_vector<T> all_points;
     hot_pixel_vector<T> hot_pixels;
-    // The hot pixels that are the rounded locations of intersections, sorted,
-    // which edges must be snapped to even if they only touch their corners
+    // The hot pixels that are the rounded locations of intersections, which
+    // edges must be snapped to even if they only touch their corners
     hot_pixel_vector<T> intersection_hot_pixels;
+    // The edges that are snapped to all hot pixels whose corners they only
+    // touch: the edges that intersect any other edge, and those that
+    // add_edges_snapped_at_corners adds. Other edges are not snapped to these
+    // hot pixels. This is kept here rather than in each edge so that edges
+    // stay as small as they were.
+    std::vector<edge<T> const*> edges_snapped_at_corners;
+    // All edges, for add_edges_snapped_at_corners, and whether it has run. It
+    // also sorts intersection_hot_pixels and edges_snapped_at_corners. Since
+    // they're only needed for the rare corner touches, it only runs when the
+    // first one is found.
+    //
+    // minima_list and edges_snapped_at_corners point into the local minima
+    // list, so its edges must not be added, erased or moved between
+    // build_hot_pixels and the end of execute_vatti. Edges are only changed
+    // while that list is built.
+    std::deque<local_minimum<T>> const* minima_list = nullptr;
+    bool corner_edges_found = false;
     // Snapping to a common set of hot pixels shared with other geometries:
     // treat pixels as half-open, and don't skip any corner touches that remain
     bool snap_all_corners = false;
@@ -179,6 +202,7 @@ struct ring_manager {
           all_points(),
           hot_pixels(),
           intersection_hot_pixels(),
+          edges_snapped_at_corners(),
           current_hp_itr(hot_pixels.end()),
           points(),
           rings(),

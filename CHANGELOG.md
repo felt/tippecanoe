@@ -71,6 +71,13 @@
   reduces the gaps between blocks at z9 and z10 from 55 and 155 pixels to 13
   and 23, and the overlaps from 113 and 175 to 56 and 59, and takes about 7%
   longer for Natural Earth countries at -z8 -pn.
+* Update the vendored Wagyu to upstream master (which now includes
+  mapbox/wagyu#113, #114, and #115) plus mapbox/wagyu#116, which makes the
+  corner-touch fix from #113 faster and keeps edges as small as they were,
+  and fixes spikes, self-intersections, and "Unable to find a proper parent
+  ring" exceptions that it could produce in about 1 of 1.6 million random
+  polygons, by snapping an edge to all of the hot pixel corners it touches,
+  or to none of them.
 * Fix Wagyu's snap rounding so that an edge that intersects no other edge
   is no longer snapped to a hot pixel whose corner it only touches, unless
   that hot pixel is the rounded location of an intersection. Previously, two
