@@ -109,7 +109,7 @@ Cookbook
 ### Linear features (world railroads), visible at all zoom levels
 
 ```sh
-curl -L -O https://www.naturalearthdata.com/http//www.naturalearthdata.com/download/10m/cultural/ne_10m_railroads.zip
+curl -L -O https://naciscdn.org/naturalearth/10m/cultural/ne_10m_railroads.zip
 unzip ne_10m_railroads.zip
 ogr2ogr -f GeoJSON ne_10m_railroads.geojson ne_10m_railroads.shp
 
@@ -123,8 +123,8 @@ tippecanoe -zg -o ne_10m_railroads.mbtiles --drop-densest-as-needed --extend-zoo
 ### Discontinuous polygon features (buildings of Rhode Island), visible at all zoom levels
 
 ```sh
-curl -L -O https://usbuildingdata.blob.core.windows.net/usbuildings-v1-1/RhodeIsland.zip
-unzip RhodeIsland.zip
+curl -L -O https://minedbuildings.z5.web.core.windows.net/legacy/usbuildings-v2/RhodeIsland.geojson.zip
+unzip RhodeIsland.geojson.zip
 
 tippecanoe -zg -o RhodeIsland.mbtiles --drop-densest-as-needed --extend-zooms-if-still-dropping RhodeIsland.geojson
 ```
@@ -136,7 +136,7 @@ tippecanoe -zg -o RhodeIsland.mbtiles --drop-densest-as-needed --extend-zooms-if
 ### Continuous polygon features (states and provinces), visible at all zoom levels
 
 ```sh
-curl -L -O https://www.naturalearthdata.com/http//www.naturalearthdata.com/download/10m/cultural/ne_10m_admin_1_states_provinces.zip
+curl -L -O https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces.zip
 unzip -o ne_10m_admin_1_states_provinces.zip
 ogr2ogr -f GeoJSON ne_10m_admin_1_states_provinces.geojson ne_10m_admin_1_states_provinces.shp
 
@@ -164,7 +164,7 @@ tippecanoe -zg -o sfmta.mbtiles --drop-densest-as-needed --extend-zooms-if-still
 ### Clustered points (world cities), summing the clustered population, visible at all zoom levels
 
 ```sh
-curl -L -O https://www.naturalearthdata.com/http//www.naturalearthdata.com/download/10m/cultural/ne_10m_populated_places.zip
+curl -L -O https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip
 unzip -o ne_10m_populated_places.zip
 ogr2ogr -f GeoJSON ne_10m_populated_places.geojson ne_10m_populated_places.shp
 
@@ -179,11 +179,11 @@ tippecanoe -zg -o ne_10m_populated_places.mbtiles -r1 --cluster-distance=10 --ac
 ### Show countries at low zoom levels but states at higher zoom levels
 
 ```sh
-curl -L -O https://www.naturalearthdata.com/http//www.naturalearthdata.com/download/10m/cultural/ne_10m_admin_0_countries.zip
+curl -L -O https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries.zip
 unzip ne_10m_admin_0_countries.zip
 ogr2ogr -f GeoJSON ne_10m_admin_0_countries.geojson ne_10m_admin_0_countries.shp
 
-curl -L -O https://www.naturalearthdata.com/http//www.naturalearthdata.com/download/10m/cultural/ne_10m_admin_1_states_provinces.zip
+curl -L -O https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces.zip
 unzip -o ne_10m_admin_1_states_provinces.zip
 ogr2ogr -f GeoJSON ne_10m_admin_1_states_provinces.geojson ne_10m_admin_1_states_provinces.shp
 
@@ -625,7 +625,7 @@ tippecanoe -o countries.mbtiles -z5 -C 'mkdir -p tiles/$1/$2; tee tiles/$1/$2/$3
 tippecanoe -o countries.mbtiles -z5 -C './filters/limit-tiles-to-bbox 5.8662 47.2702 15.0421 55.0581 $*' ne_10m_admin_0_countries.json
 ```
 
- * Make a tileset of TIGER roads in Tippecanoe County, leaving out all but primary and secondary roads (as [classified by TIGER](https://www.census.gov/geo/reference/mtfcc.html)) below zoom level 11.
+ * Make a tileset of TIGER roads in Tippecanoe County, leaving out all but primary and secondary roads (as [classified by TIGER](https://www.census.gov/library/reference/code-lists/mt-feature-class-codes.html)) below zoom level 11.
 
 ```sh
 tippecanoe -o roads.mbtiles -c 'if [ $1 -lt 11 ]; then grep "\"MTFCC\": \"S1[12]00\""; else cat; fi' tl_2016_18157_roads.json
