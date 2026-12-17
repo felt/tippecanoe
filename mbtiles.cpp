@@ -265,7 +265,7 @@ void tilestats(std::map<std::string, layermap_entry> const &layermap1, size_t el
 
 		size_t attrs = 0;
 		for (auto attribute : layer.second.tilestats) {
-			if (attrs == elements) {
+			if (attrs == attrib_count) {
 				break;
 			}
 			attrs++;
