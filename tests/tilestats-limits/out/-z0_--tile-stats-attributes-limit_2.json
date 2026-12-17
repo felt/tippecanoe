@@ -1,0 +1,24 @@
+{ "type": "FeatureCollection", "properties": {
+"antimeridian_adjusted_bounds": "10.000000,40.000000,10.020000,40.020000",
+"bounds": "10.000000,40.000000,10.020000,40.020000",
+"center": "10.000000,40.000000,0",
+"description": "tests/tilestats-limits/out/-z0_--tile-stats-attributes-limit_2.json.check.mbtiles",
+"format": "pbf",
+"generator_options": "./tippecanoe -q -a@ -f -o tests/tilestats-limits/out/-z0_--tile-stats-attributes-limit_2.json.check.mbtiles -z0 --tile-stats-attributes-limit 2 tests/tilestats-limits/in.json",
+"json": "{\"vector_layers\":[{\"id\":\"in\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"A1\":\"String\",\"A2\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"in\",\"count\":3,\"geometry\":\"Point\",\"attributeCount\":2,\"attributes\":[{\"attribute\":\"A1\",\"count\":3,\"type\":\"string\",\"values\":[\"value_1_0\",\"value_1_1\",\"value_1_2\"]},{\"attribute\":\"A2\",\"count\":3,\"type\":\"string\",\"values\":[\"value_2_0\",\"value_2_1\",\"value_2_2\"]}]}]}}",
+"maxzoom": "0",
+"minzoom": "0",
+"name": "tests/tilestats-limits/out/-z0_--tile-stats-attributes-limit_2.json.check.mbtiles",
+"type": "overlay",
+"version": "2"
+}, "features": [
+{ "type": "FeatureCollection", "properties": { "zoom": 0, "x": 0, "y": 0 }, "features": [
+{ "type": "FeatureCollection", "properties": { "layer": "in", "version": 2, "extent": 4096 }, "features": [
+{ "type": "Feature", "properties": { "A1": "value_1_0", "A2": "value_2_0", "A3": "value_3_0", "A4": "value_4_0", "A5": "value_5_0" }, "geometry": { "type": "Point", "coordinates": [ 10.019531, 39.977120 ] } }
+,
+{ "type": "Feature", "properties": { "A1": "value_1_1", "A2": "value_2_1", "A3": "value_3_1", "A4": "value_4_1", "A5": "value_5_1" }, "geometry": { "type": "Point", "coordinates": [ 10.019531, 39.977120 ] } }
+,
+{ "type": "Feature", "properties": { "A1": "value_1_2", "A2": "value_2_2", "A3": "value_3_2", "A4": "value_4_2", "A5": "value_5_2" }, "geometry": { "type": "Point", "coordinates": [ 10.019531, 40.044438 ] } }
+] }
+] }
+] }

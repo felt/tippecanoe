@@ -1,0 +1,5 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","geometry":{"type":"Point","coordinates":[10.0,40.0]},"properties":{"A1":"value_1_0","A2":"value_2_0","A3":"value_3_0","A4":"value_4_0","A5":"value_5_0"}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[10.01,40.01]},"properties":{"A1":"value_1_1","A2":"value_2_1","A3":"value_3_1","A4":"value_4_1","A5":"value_5_1"}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[10.02,40.02]},"properties":{"A1":"value_1_2","A2":"value_2_2","A3":"value_3_2","A4":"value_4_2","A5":"value_5_2"}}
+]}
