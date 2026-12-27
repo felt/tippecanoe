@@ -1538,6 +1538,8 @@ void promote_attribute_prefix(std::string const &key, std::string const &prefixe
 
 // accumulate attribute values from sf onto p
 void preserve_attributes(std::unordered_map<std::string, attribute_op> const *attribute_accum, const serial_feature &sf, serial_feature &p, key_pool &key_pool) {
+	p.accumulated = true;
+
 	for (size_t i = 0; i < sf.keys.size(); i++) {
 		std::string key = sf.stringpool + sf.keys[i] + 1;
 
@@ -1664,6 +1666,10 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 	double minextent_fraction = 1;
 	double mindrop_sequence_fraction = 1;
 	double minattribute_fraction = 1;
+
+	bool has_count = std::any_of(arg->attribute_accum->begin(), arg->attribute_accum->end(), [](auto const &op) {
+		return op.second == op_count;
+	});
 
 	static std::atomic<double> oprogress(0);
 	long long og = *geompos_in;
@@ -2412,6 +2418,23 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 			for (size_t i = 0; i < features.size(); i++) {
 				serial_feature &p = *features[i];
+
+				// preserve_attributes only visits incoming keys. A counted key
+				// carried by the survivor alone still has its original value.
+				if (has_count && p.accumulated) {
+					for (size_t j = p.keys.size(); j > 0; j--) {
+						auto f = arg->attribute_accum->find(p.stringpool + p.keys[j - 1] + 1);
+						if (f != arg->attribute_accum->end() && f->second == op_count) {
+							promote_attribute(f->first, p, key_pool);
+						}
+					}
+					for (size_t j = 0; j < p.full_keys.size(); j++) {
+						auto f = arg->attribute_accum->find(*p.full_keys[j]);
+						if (f != arg->attribute_accum->end() && f->second == op_count && p.full_values[j].get_count() == 0) {
+							p.full_values[j] = serial_val(1.0);
+						}
+					}
+				}
 
 				if (p.clustered > 0) {
 					serial_val sv, sv2, sv3, sv4;

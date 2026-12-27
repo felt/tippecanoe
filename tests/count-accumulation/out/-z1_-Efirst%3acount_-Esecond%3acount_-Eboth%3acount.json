@@ -1,0 +1,29 @@
+{ "type": "FeatureCollection", "properties": {
+"antimeridian_adjusted_bounds": "20.000000,10.000000,20.010000,10.000000",
+"bounds": "20.000000,10.000000,20.010000,10.000000",
+"center": "20.010000,10.000000,1",
+"description": "tests/count-accumulation/out/-z1_-Efirst%3acount_-Esecond%3acount_-Eboth%3acount.json.check.mbtiles",
+"format": "pbf",
+"generator_options": "./tippecanoe -q -a@ -f -o tests/count-accumulation/out/-z1_-Efirst%3acount_-Esecond%3acount_-Eboth%3acount.json.check.mbtiles -z1 -Efirst:count -Esecond:count -Eboth:count tests/count-accumulation/in.json",
+"json": "{\"vector_layers\":[{\"id\":\"in\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":1,\"fields\":{\"both\":\"Number\",\"first\":\"Number\",\"second\":\"Number\",\"site\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"in\",\"count\":2,\"geometry\":\"Point\",\"attributeCount\":4,\"attributes\":[{\"attribute\":\"both\",\"count\":3,\"type\":\"number\",\"values\":[2,65,72],\"min\":2,\"max\":72},{\"attribute\":\"first\",\"count\":2,\"type\":\"number\",\"values\":[1,99],\"min\":1,\"max\":99},{\"attribute\":\"second\",\"count\":2,\"type\":\"number\",\"values\":[1,99],\"min\":1,\"max\":99},{\"attribute\":\"site\",\"count\":2,\"type\":\"string\",\"values\":[\"A\",\"B\"]}]}]}}",
+"maxzoom": "1",
+"minzoom": "0",
+"name": "tests/count-accumulation/out/-z1_-Efirst%3acount_-Esecond%3acount_-Eboth%3acount.json.check.mbtiles",
+"strategies": "[{\"dropped_by_rate\":1},{}]",
+"type": "overlay",
+"version": "2"
+}, "features": [
+{ "type": "FeatureCollection", "properties": { "zoom": 0, "x": 0, "y": 0 }, "features": [
+{ "type": "FeatureCollection", "properties": { "layer": "in", "version": 2, "extent": 4096 }, "features": [
+{ "type": "Feature", "properties": { "site": "A", "second": 1, "both": 2, "first": 1 }, "geometry": { "type": "Point", "coordinates": [ 20.039062, 9.968851 ] } }
+] }
+] }
+,
+{ "type": "FeatureCollection", "properties": { "zoom": 1, "x": 1, "y": 0 }, "features": [
+{ "type": "FeatureCollection", "properties": { "layer": "in", "version": 2, "extent": 4096 }, "features": [
+{ "type": "Feature", "properties": { "site": "A", "first": 99, "both": 65 }, "geometry": { "type": "Point", "coordinates": [ 19.995117, 10.012130 ] } }
+,
+{ "type": "Feature", "properties": { "site": "B", "second": 99, "both": 72 }, "geometry": { "type": "Point", "coordinates": [ 19.995117, 10.012130 ] } }
+] }
+] }
+] }

@@ -1,0 +1,2 @@
+{"type":"Feature","properties":{"site":"A","first":99,"both":65},"geometry":{"type":"Point","coordinates":[20,10]}}
+{"type":"Feature","properties":{"site":"B","second":99,"both":72},"geometry":{"type":"Point","coordinates":[20.01,10]}}

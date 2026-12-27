@@ -155,6 +155,7 @@ struct serial_feature {
 	// unsigned long long drop_by;  // dot-dropping priority
 	bool reduced;	   // is polygon dust
 	bool coalesced;	   // was coalesced from multiple features
+	bool accumulated = false;  // did another feature accumulate onto this one?
 	int line_detail;   // current tile resolution being used for simplification
 	int extra_detail;  // extra tile resolution to retain in output
 	int maxzoom;
